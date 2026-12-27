@@ -1,0 +1,124 @@
+# A tag like v0.1.0 builds the packages, tests the very same files inside OBS, and publishes them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: # builds and tests, and publishes nothing
+
+permissions:
+  contents: read
+
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target x86_64-pc-windows-msvc --no-self-update
+          rustup default "$RUST"
+      - run: ./scripts/package-windows.ps1
+        shell: pwsh
+      - name: The package inside OBS
+        run: |
+          export KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")
+          export KEYCLOAK_PLUGIN="$PWD/dist/windows-x64/obs-keycloak/bin/64bit/obs-keycloak.dll|$PWD/dist/windows-x64/obs-keycloak/data"
+          cargo test --locked --package keycloak-obs -- --nocapture
+          dist/windows-x64/keycloak-hook.exe --version
+          dist/windows-x64/keycloak-hook.exe --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin --no-self-update
+          rustup default "$RUST"
+      - run: scripts/package-macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  # The package for macOS holds both kinds of processors: each is tested on its own.
+  macos-package:
+    needs: macos
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          rustup default "$RUST"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos
+          path: package
+      - name: The package inside OBS
+        run: |
+          (cd package && unzip -q ./*.zip)
+          codesign --verify --strict package/obs-keycloak.plugin package/keycloak-hook
+          export KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")
+          export KEYCLOAK_PLUGIN="$PWD/package/obs-keycloak.plugin/Contents/MacOS/obs-keycloak|$PWD/package/obs-keycloak.plugin/Contents/Resources"
+          cargo test --locked --package keycloak-obs -- --nocapture
+          package/keycloak-hook --version
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [windows, macos, macos-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: The tag fits the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version"
+          ls dist/obs-keycloak-"$version"-{windows-x64,macos-universal}.zip
+          sed -n "/^## $version /,/^## /p" CHANGELOG.md | sed '1d;/^## /d' > notes.md
+          test -s notes.md
+          (cd dist && sha256sum ./*.zip | sed 's,\./,,' > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "KeyCloak ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*.zip dist/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

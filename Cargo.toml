@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/keycloak-dsp", "crates/keycloak-obs", "crates/keycloak-hook"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "LicenseRef-MITNC-1.0" # LICENSE: MIT + No Claude
+repository = "https://github.com/omakasekim/obs-keycloak"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# The engine is worked hard by its tests.
+[profile.test]
+opt-level = 2

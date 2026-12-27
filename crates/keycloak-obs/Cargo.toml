@@ -1,0 +1,24 @@
+[package]
+name = "keycloak-obs"
+description = "KeyCloak as an audio filter for OBS Studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "obs_keycloak"
+crate-type = ["cdylib"]
+# The library only runs inside OBS: tests/in_obs.rs loads it into the real libobs.
+test = false
+doctest = false
+
+[dependencies]
+keycloak-dsp = { path = "../keycloak-dsp" }
+
+[dev-dependencies]
+libloading = "0.8"

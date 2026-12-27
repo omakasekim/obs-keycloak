@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # On Linux nothing is released. Its OBS is the oldest one the plugin works with: 30.
+  linux:
+    name: Checks, and OBS 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt --no-self-update
+          rustup default "$RUST"
+          rustup toolchain install 1.82.0 --profile minimal --no-self-update
+      - run: cargo fmt --all --check
+      - run: scripts/check.sh
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: The oldest compiler that is promised
+        run: cargo +1.82.0 check --workspace --locked --target-dir target/oldest
+      - name: OBS 30
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libobs0t64
+      - run: cargo test --workspace --locked -- --nocapture
+        env:
+          KEYCLOAK_OBS: /usr/lib/x86_64-linux-gnu/libobs.so.0
+
+  systems:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, runner: windows-2025 }
+          - { name: macOS on Apple silicon, runner: macos-15 }
+          - { name: macOS on Intel, runner: macos-15-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy --no-self-update
+          rustup default "$RUST"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: OBS
+        run: echo "KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")" >> "$GITHUB_ENV"
+      - run: cargo test --workspace --locked -- --nocapture
+        env:
+          KEYCLOAK_PRESS_KEYS: ${{ runner.os == 'Windows' && '1' || '' }}
