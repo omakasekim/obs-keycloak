@@ -1,7 +1,10 @@
 //! The few parts of OBS that this plugin needs, written by hand after the headers of libobs. They have been the
 //! same from OBS 30 to 33.
 
-use std::ffi::{c_char, c_int, c_longlong, c_void};
+use std::{
+    ffi::{c_char, c_int, c_longlong, c_void, CStr},
+    mem::transmute,
+};
 
 /// A module made for a newer OBS than the one that loads it is turned away: this is the oldest one it works with.
 pub const OLDEST_OBS: u32 = 30 << 24;
@@ -27,6 +30,16 @@ pub struct AudioData {
     pub data: [*mut f32; MAX_PLANES],
     pub frames: u32,
     pub timestamp: u64,
+}
+
+/// `struct obs_audio_info2`.
+#[repr(C)]
+#[derive(Default)]
+pub struct AudioInfo {
+    pub rate: u32,
+    pub speakers: c_int,
+    pub longest_wait_ms: u32,
+    pub fixed: bool,
 }
 
 /// `struct obs_source_info` up to `version`, which OBS reads in any case, and the field after it. The rest was added
@@ -125,6 +138,35 @@ unsafe extern "C" {
     pub fn obs_property_set_long_description(p: *mut Property, text: *const c_char);
 }
 
+/// `obs_get_audio_info2`, which came with OBS 31.1.
+pub fn get_audio_info() -> Option<unsafe extern "C" fn(*mut AudioInfo) -> bool> {
+    unsafe { transmute(find(c"obs_get_audio_info2")) }
+}
+
+/// A function of OBS that not every version has. Null if this one does not.
+#[cfg(unix)]
+fn find(name: &CStr) -> *mut c_void {
+    unsafe extern "C" {
+        fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    // `RTLD_DEFAULT`: look everywhere.
+    let everywhere = if cfg!(target_os = "macos") {
+        usize::MAX - 1
+    } else {
+        0
+    };
+    unsafe { dlsym(std::ptr::without_provenance_mut(everywhere), name.as_ptr()) }
+}
+
+#[cfg(windows)]
+fn find(name: &CStr) -> *mut c_void {
+    let obs = unsafe { GetModuleHandleA(c"obs.dll".as_ptr()) };
+    if obs.is_null() {
+        return obs;
+    }
+    unsafe { GetProcAddress(obs, name.as_ptr()) }
+}
+
 #[cfg(target_os = "macos")]
 pub const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
 #[cfg(target_os = "macos")]
@@ -137,6 +179,8 @@ pub const THREAD_PRIORITY_TIME_CRITICAL: c_int = 15;
 #[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn GetModuleHandleA(name: *const c_char) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
     pub fn GetCurrentThread() -> *mut c_void;
     pub fn SetThreadPriority(thread: *mut c_void, priority: c_int) -> c_int;
 }

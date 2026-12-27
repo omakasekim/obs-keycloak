@@ -25,8 +25,6 @@ const STIRRED_MS: f32 = 2.0;
 const STIRRED_LEAD_MS: f32 = 10.0;
 /// By then the system would have reported what was heard.
 const REPORT_MS: f32 = 60.0;
-/// Unless the computer is very busy: then a report may come this much later than usual.
-const LATE_MS: f32 = 200.0;
 /// A report this far away from the sound comes from a clock that has nothing to do with it.
 const OTHER_CLOCK_NS: u64 = 2_000_000_000;
 /// A key is covered this many times as long as the window. It fades in that time: so does the cover.
@@ -53,8 +51,8 @@ struct Cover {
     due: bool,
     /// Whether it is known that nothing rings on after it.
     over: bool,
-    /// Whether the system reported it. What was only heard is looked at again when more is known.
-    sure: bool,
+    /// Whether it says how loud keys are: not if nothing sounded, and not if nobody pressed it.
+    counts: bool,
 }
 
 pub(crate) struct Channel {
@@ -81,8 +79,6 @@ pub struct Engine {
     now: i64,
     cursor: Option<u64>,
     covers: [Option<Cover>; 32],
-    /// When the last sounds began in the silent room.
-    stirred: [i64; 8],
     /// How far the repaired signal is faded in, 0 to 1.
     gate: f32,
     delay: usize,
@@ -131,7 +127,6 @@ impl Engine {
             now: 0,
             cursor: None,
             covers: [None; 32],
-            stirred: [LONG_AGO; 8],
             gate: 0.0,
             delay,
             next_delay: delay,
@@ -168,7 +163,6 @@ impl Engine {
         self.hash.clear();
         self.repair.forget_room();
         self.covers = [None; 32];
-        self.stirred = [LONG_AGO; 8];
         (self.gate, self.tail, self.loudness) = (0.0, 0, 0.0);
         (self.delay, self.change) = (self.next_delay, 0);
         (self.last_key, self.last_sound, self.keys_in_burst) = (LONG_AGO, LONG_AGO, 0);
@@ -258,43 +252,8 @@ impl Engine {
             sound: Some(at),
             due: false,
             over: false,
-            sure: false,
+            counts: true,
         });
-    }
-
-    /// Some sound began at `at` in the silent room.
-    fn stirred(&mut self, at: i64) {
-        self.stirred.rotate_right(1);
-        self.stirred[0] = at;
-        if !self.alive {
-            // Without the reports, the ear is better than nothing.
-            return self.heard(at, STIRRED_LEAD_MS);
-        }
-        // The sound comes later than the report, and is still older than that.
-        let reported = |c: &&Cover| c.kind != Kind::Heard;
-        for from in self.covers.map(|c| c.as_ref().filter(reported).map(|c| c.from)) {
-            from.into_iter().for_each(|from| self.reach_back(from));
-        }
-    }
-
-    /// The cover of a reported key begins at `from`. If the report was late, its sound began before that.
-    fn reach_back(&mut self, from: i64) {
-        let late = from - self.samples(LATE_MS)..from;
-        let open = |at: &i64| {
-            let mut covers = self.covers.iter().flatten();
-            late.contains(at) && !covers.any(|c| c.sure && c.from <= *at && *at < c.to)
-        };
-        if let Some(first) = self.stirred.iter().copied().filter(open).min() {
-            self.cover(Cover {
-                from: first - self.samples(STIRRED_LEAD_MS),
-                to: from + self.samples(FADE_MS),
-                kind: Kind::Heard,
-                sound: None,
-                due: false,
-                over: true,
-                sure: true,
-            });
-        }
     }
 
     /// The system reported a key at `at`.
@@ -309,7 +268,7 @@ impl Engine {
             self.typed(at);
         }
         // What the ear caught of it no longer counts for itself.
-        let same = |c: &Cover| !c.sure && !c.due && (c.from - at).abs() < lead;
+        let same = |c: &Cover| c.kind == Kind::Heard && !c.due && (c.from - at).abs() < lead;
         let mut to = at + self.covered();
         for c in &mut self.covers {
             to = to.max(c.filter(same).map_or(to, |c| c.to));
@@ -322,9 +281,8 @@ impl Engine {
             sound: pressed.then_some(at),
             due: false,
             over: false,
-            sure: true,
+            counts: !self.params.test,
         });
-        self.reach_back(at - lead);
     }
 
     fn cover(&mut self, new: Cover) {
@@ -343,7 +301,7 @@ impl Engine {
             };
             last.sound = last.sound.or(new.sound);
             last.over = false;
-            last.sure |= new.sure;
+            last.counts &= new.counts;
         }
     }
 
@@ -425,6 +383,7 @@ impl Engine {
                 self.covers[k] = None;
             } else if !c.due && c.from < start + size {
                 c.due = true;
+                c.counts &= self.repair.audible(self.now, c.from, used);
                 self.covers[k] = self.is_key(&c, used).then_some(c);
                 if self.covers[k].is_some() {
                     self.begin(&c, start);
@@ -438,19 +397,31 @@ impl Engine {
             HEARD_MS + EAR_LEAD_MS
         });
         let until = self.now + 1 - late;
-        let longest = if self.repair.speaking() {
-            LONGEST.0
-        } else {
-            LONGEST.1
-        };
+        let speaking = self.repair.speaking();
+        let longest = if speaking { LONGEST.0 } else { LONGEST.1 };
         let (longest, more) = (self.samples(longest * FADING * self.params.window_ms), size / 2);
-        for c in self.covers.iter_mut().flatten().filter(|c| c.due && !c.over) {
-            // One step at a time: each one takes some work.
-            if self.repair.heard_out(c.to) <= until {
-                c.over = c.to + more >= c.from + longest
-                    || !self.repair.rings(&self.channels[..used], self.now, c.to);
-                c.to += if c.over { 0 } else { more };
+        for k in 0..self.covers.len() {
+            let Some(mut c) = self.covers[k].filter(|c| c.due && !c.over) else {
+                continue;
+            };
+            let heard_out = self.repair.heard_out(c.to);
+            let others = || self.covers.iter().flatten();
+            // What ends inside another cover needs no answer of its own.
+            if heard_out > until || others().any(|o| o.from <= c.to && c.to < o.to) {
+                continue;
             }
+            let next = others().map(|o| o.from).filter(|from| *from > c.to).min();
+            match next.filter(|next| *next < heard_out && !speaking) {
+                // Too close to the next key to hear whether this one still sounds.
+                Some(next) => (c.to, c.over) = (next, true),
+                // One step at a time: each one takes some work.
+                None => {
+                    c.over = c.to + more >= c.from + longest
+                        || !self.repair.rings(&self.channels[..used], self.now, c.to);
+                    c.to += if c.over { 0 } else { more };
+                }
+            }
+            self.covers[k] = Some(c);
         }
         let gap = self.gap(start);
         self.repair
@@ -458,11 +429,13 @@ impl Engine {
         let mut strikes = [Strike {
             kind: Kind::Heard,
             from: i64::MAX / 2,
+            counts: false,
         }; 32];
         for (s, c) in strikes.iter_mut().zip(self.covers.iter().flatten()) {
             *s = Strike {
                 kind: c.kind,
                 from: c.from,
+                counts: c.counts,
             };
         }
         // The same dice for all channels: one microphone on two channels stays in the middle.
@@ -476,18 +449,17 @@ impl Engine {
 
     /// Whether this really is a key, now that more is known.
     fn is_key(&mut self, c: &Cover, used: usize) -> bool {
-        if c.sure {
+        if c.kind != Kind::Heard {
             return true;
         }
         let (channels, repair) = (&self.channels[..used], &mut self.repair);
-        // The system would have reported it by now, unless it began to hide the keys this very moment.
-        let silent = self.alive && self.now - c.from > (REPORT_MS * 0.001 * self.rate) as i64;
-        if repair.speaking() {
-            // Then it was a "t" or a "k".
-            return !silent && !repair.holds(channels, self.now, c.from);
+        if !repair.speaking() {
+            return !repair.voice_begins(self.now, c.from, used);
         }
-        let voice = repair.voice_begins(channels, self.now, c.from);
-        !(voice || silent && repair.holds(channels, self.now, c.from))
+        // The system would have reported a key by now, unless it began to hide the keys this very moment. It was a "t"
+        // or a "k".
+        let silent = self.alive && self.now - c.from > (REPORT_MS * 0.001 * self.rate) as i64;
+        !silent && !repair.holds(channels, self.now, c.from)
     }
 
     fn begin(&mut self, c: &Cover, start: i64) {
@@ -556,18 +528,15 @@ impl Engine {
         }
         let share = 1.0 / used.max(1) as f32;
         let onset = self.detector.hears((share * energy.0, share * energy.1));
-        if self.params.bypass {
-            self.covers = [None; 32];
-            self.player.clear();
-            self.hash.clear();
-            self.tail = 0;
-        } else {
-            match onset {
-                Some(Onset::Struck) if self.params.source != TriggerSource::Hook || !self.alive => {
-                    self.heard(self.now - self.samples(HEARD_MS), EAR_LEAD_MS);
-                }
+        // What is covered already stays so: it has not come out yet.
+        if !self.params.bypass {
+            // Without the reports, the ear is better than nothing.
+            let by_ear = self.params.source != TriggerSource::Hook || !self.alive;
+            match onset.filter(|_| by_ear) {
+                Some(Onset::Struck) => self.heard(self.now - self.samples(HEARD_MS), EAR_LEAD_MS),
+                // Whether reported or not: in a silent room there is nothing to lose.
                 Some(Onset::Stirred) if !self.repair.speaking() => {
-                    self.stirred(self.now - self.samples(STIRRED_MS));
+                    self.heard(self.now - self.samples(STIRRED_MS), STIRRED_LEAD_MS);
                 }
                 _ => {}
             }

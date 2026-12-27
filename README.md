@@ -36,11 +36,10 @@ than a real listener has. It then guesses the rest. Whoever guesses blindly is r
 *In its default mode, Mute. One percent up or down is chance. The [other modes](#the-four-modes) let a little more through.*
 
 Was a key pressed at all? In the silent room, a simpler attacker answers that right in 100 % of all cases without the
-filter, and in 53 % with it, where a coin gets 50 %. While you talk it finds more, 55 to 64 %: when you type may show, what
-you type does not.
+filter, and in 56 % with it, where a coin gets 50 %. While you talk it is right in 56 to 66 %, so it may show *that* you type.
 
-And your voice: where you type softly while you talk, it stays 19 dB above everything the filter adds or takes away.
-Where you type loudly it comes out *cleaner* than it went in, 9.6 dB above the rest instead of 6.7 dB, because the noise
+And your voice: where you type softly while you talk, it is as far above everything else as without the filter, 21 dB.
+Where you type loudly it comes out *cleaner* than it went in, 9.7 dB above the rest instead of 6.7 dB, because the noise
 of the keys is gone. While there is no key, your sound passes through bit by bit as it came.
 
 ![Two spectrograms of the same four seconds of talking and typing. The lines of the voice are the same in both; the bursts of the keys are only in the upper one.](docs/talking.png)
@@ -99,7 +98,7 @@ To remove KeyCloak, delete the folder or the `.plugin` you copied, and the helpe
 1. In OBS, right-click your microphone in the *Audio Mixer*, or click the dots beside it, and choose *Filters*.
 2. Click *+* and choose **KeyCloak (hide keystrokes)**.
 3. Drag it to the **top of the list**, before a noise gate, noise suppression or a compressor. These change how a key
-   sounds, and then the filter knows it less well.
+   sounds and how loud the room is, and then the filter knows both less well. Behind a noise gate the ear misses keys.
 4. The first line of its settings says whether the helper is running. Open the settings again after you have started it.
 5. Tick *Test* and talk: the filter now acts as if you pressed a key twice a second, and you hear in a recording what it
    does to your voice.
@@ -114,20 +113,24 @@ choose the cable as *Monitoring Device* in the audio settings, switch on *Audio 
 
 ### The delay
 
-The filter holds the sound back for a quarter of a second, because to restore your voice it has to hear how it goes on
-after a key. OBS knows about this and moves the picture along, so **recordings and streams stay in sync**. You notice it
-only if you listen to yourself through OBS (*Monitor*).
+The filter holds the sound back for a quarter of a second. To restore your voice it has to hear how it goes on after a key,
+and to tell a key from a word that begins it has to hear a little more of either. OBS knows about this and moves the picture
+along, so **recordings and streams stay in sync**. You notice it only if you listen to yourself through OBS (*Monitor*).
 
-A shorter delay is possible. With 120 ms your voice sounds just as good, but it shows more often that there was a key. With
-20 ms the filter has to guess how your voice goes on, which you hear, and even the simple attacker names every fifth key
-right again.
+A shorter delay is possible. With the helper, 120 ms hid the keys as well as 250 ms, and the voice sounded as good. By ear
+alone, 39 of the 900 keys got through in the silent room, instead of one. With 20 ms the filter has to guess how your voice
+goes on, which you hear, and by ear alone the beginning of most keys gets out.
+
+One setting of OBS does not go with this, *Low Latency Audio Buffering Mode* in its audio settings, which is off unless you
+switched it on. With it, OBS cannot move the picture along, and your voice comes a quarter of a second after the picture. The
+filter says so in its settings. **In OBS 30 and 31.0** it cannot know, and your microphone falls silent: switch that mode off.
 
 ## Settings
 
 | Setting | Default | What it does |
 |---|---|---|
 | **Mode** | Mute | What happens to a key, see below |
-| **Find keystrokes by** | Helper and ear | The helper knows about every key press. The *ear*, a detector for sudden sounds, covers what the system hides from the helper. |
+| **Find keystrokes by** | Helper and ear | The helper reports every key press it may see. The *ear*, a detector for sudden sounds, finds the others, but reliably only while nobody speaks. |
 | **Sensitivity of the ear** | 0.5 | Higher finds fainter keys, and takes more other sounds for keys |
 | **Window** | 60 ms | How long a key sounds. It is covered for two and a half times as long, and longer while it still rings. For a loud mechanical keyboard, try 80. |
 | **Look ahead (delay)** | 250 ms | From about 200 ms on, the sound after a key helps to restore your voice |
@@ -141,13 +144,14 @@ right again.
 
 | Mode | What your listeners hear of a key | Which key? | A key at all? |
 |---|---|---:|---:|
-| **Mute** | Nothing. What is not there cannot be compared. In doubt, take this. | 2.8 % | 53 % |
+| **Mute** | Nothing. What is not there cannot be compared. In doubt, take this. | 2.9 % | 56 % |
 | **Uniform click** | The same artificial click every time, for those who want to be heard typing | 2.9 % | 100 % |
-| **Hybrid with decoys** | The same, with invented keys in between, so that their number and rhythm say less | 2.6 % | 97 % |
-| **Spectral scramble** | Each key at a random pitch and phase. It sounds most like typing, and hides least: use it only if you have to. | 8.8 % | 100 % |
+| **Hybrid with decoys** | The same, with invented keys in between, so that their number and rhythm say less | 3.7 % | 96 % |
+| **Spectral scramble** | Each key at a random pitch and phase. It sounds most like typing, and hides least: use it only if you have to. | 8.9 % | 100 % |
 | *Without the filter* | *Every key as it is* | *56.6 %* | *100 %* |
 
-*How often the simple attacker is right in the silent room. Blind guessing gives 2.8 % and 50 %.*
+*How often the simple attacker is right in the silent room, with the better of two ways to learn: from the sound without the
+filter, or with it. Blind guessing gives 2.8 % and 50 %.*
 
 ## How it works
 
@@ -161,21 +165,22 @@ right again.
 1. **When.** The helper reports each press and release. In addition the ear listens for sounds that rise within two
    milliseconds and do not swell on, which is what a struck key does and an "s" or "t" mostly does not. Because the signal
    is delayed, both are in time, even though a key begins to sound some 30 ms before the system reports it. In a silent room
-   the ear goes by any sound that begins, and the next quarter of a second decides: a key is loud for moments, a voice goes on.
-   If a game keeps the computer so busy that a report comes late, the ear knows since when to cover the key.
+   the ear covers **every** sound that begins, reported or not, unless the next quarter of a second shows that it is a voice:
+   a key is loud for moments, a voice swells and goes on.
 2. **The gap.** From 50 ms before a press until it no longer rings, the signal counts as a gap, as in the restoration of an
-   old record. While nobody speaks, **everything** in the gap is replaced by noise as loud as the room was just before.
-3. **While you speak**, the filter looks at each of 257 frequencies on its own. What is far louder than your keys ever are is
-   your voice, and stays. What is no louder than your voice was right beside the gap stays as well: there the voice hides the
-   key. The rest is replaced by your voice, carried on from both sides of the gap in its own pitch.
-4. **It learns your keyboard**, that is, how loud its keys are on average at each frequency and moment, after four
-   presses. This is one average for all keys, it is kept in memory only, and it is forgotten when OBS ends.
+   old record. While nobody speaks, **everything** in the gap is replaced by noise as loud as the room is beside it.
+3. **While you speak**, the filter looks at each of 257 frequencies on its own. What is far louder than your keys ever are, or
+   holds on for longer than they do, is your voice, and stays. What is no louder than your voice was right beside the gap
+   stays as well: there the voice hides the key. The rest is replaced by your voice, carried on from both sides of the gap in
+   its own pitch.
+4. **It learns your keyboard**, that is, how loud its soft and its hard keys are at each frequency and moment, from the
+   fourth press on. This is the same for all keys, it is kept in memory only, and it is forgotten when OBS ends.
 
 What is put into the gap never depends on what the microphone heard *in* the gap. That is why there is nothing left to
 analyse where a key was replaced, however clever the attacker.
 
 The engine (`crates/keycloak-dsp`) reserves all its memory at the start. After that it never allocates, locks or waits in
-the audio thread, and takes about 4 % of one fast processor core for each channel.
+the audio thread, and takes about 1 % of one fast processor core for each channel.
 
 ## What the helper sees and sends
 
@@ -188,12 +193,16 @@ A program that listens to the keyboard deserves suspicion, so here is all of it.
 - On Windows it remembers which keys are held down, because Windows reports a held key again and again, and forgets it when
   the key comes up.
 
+Whoever holds that port on your computer receives the bytes. Normally that is OBS. While OBS is closed, another program on
+your computer could take it and learn when you press a key, but not which. If you would rather not have that, stop the helper
+together with OBS.
+
 It is about 500 lines in [`crates/keycloak-hook/src`](crates/keycloak-hook/src). `keycloak-hook --check` says whether the system lets
 it work, `keycloak-hook --test 10` sends ten key presses that nobody made.
 
-**Without the helper** the filter goes by ear. In the silent room it found all 900 keystrokes of the test, and the attacker
-was down to blind guessing as well. While you talk it misses many, and now and then takes a "t" or "k" for a key. So use the
-helper whenever you can.
+**Without the helper** the filter goes by ear. In the silent room it found 899 of the 900 keystrokes of the test, and the
+attacker was down to blind guessing as well. While you talk it misses many, and now and then takes a "t" or "k" for a key. So
+use the helper whenever you can.
 
 ## Limits
 
@@ -201,12 +210,21 @@ Please read this before you rely on it.
 
 - **It hides which key it was, not that you type.** While you talk, an attacker can still often tell that there was a key,
   and rhythm alone says a little about words. *Mute* in a silent room and *Hybrid* hide most of that.
+- **While you talk, your voice has to hide a part of each key**: what is no louder than your voice stays. For the recorded
+  keys above that was enough. The test can also invent keys, each of which rings at pitches of its own, far more different
+  from each other than those of a real keyboard. Typed loudly during a talk, the simple attacker still names 48 to 55 % of
+  them, and 99 % without the filter. So if your keys squeak or ring, each in its own way, be silent while you type what matters.
 - **It was measured with one keyboard**, a laptop's, recorded by a phone, and with computer voices. Your keyboard, room and
   microphone are different. Loud mechanical keyboards need a longer *Window*. Try it on yourself: see below.
 - **Sometimes the system hides keys from the helper.** On macOS that is the case in password fields, on Windows in windows of
   programs that run as administrator, unless the helper does as well. The helper notices within a twentieth of a second, and
   the filter goes by ear. So **do not talk while you type a password**: in silence the ear is as good as the helper, next to a
   voice it is not.
+- **The helper knows the keyboard of its own computer only.** If you type on one computer and stream from another, the
+  keys are found by ear. That is enough in a silent room, and not while you talk.
+- **The sound has to arrive in time.** Some microphones, above all over Bluetooth, and some virtual ones bring it more than a
+  tenth of a second late. Then the reports no longer fit the sound, and while you talk keys get through. So do some while a
+  game keeps the computer so busy that the reports come late.
 - **By ear, other sudden sounds count as keys too.** In a silent room a mouse click or a cup on the table vanishes as well.
 - **When the room suddenly gets much louder**, a fan for example, the filter takes that for a voice for up to two
   seconds. During this time it hides keys as it does while you speak.
@@ -245,7 +263,7 @@ silicon) try as well:
 cargo run --release -p keycloak-dsp --example attack
 git clone --depth 1 https://github.com/JBFH-Dev/Keystroke-Datasets
 cargo run --release -p keycloak-dsp --example attack -- --keys Keystroke-Datasets/MBPWavs --save sounds
-python3 scripts/network-attack.py sounds
+python3 scripts/network-attack.py sounds --folds 5 --runs 3
 ```
 
 | Folder | |
@@ -255,9 +273,11 @@ python3 scripts/network-attack.py sounds
 | `crates/keycloak-hook` | The helper |
 
 The tests hold the engine to what this page claims: no memory is reserved while sound passes, the delay is exact to the
-sample, two different keys become the same sound, one key never sounds the same twice when scrambled, a voice without keys
-comes out untouched, and nothing of a key gets out before its gap closes. Every release is built by GitHub, and the very files
-you download were loaded into the real OBS library before they were published.
+sample, two different keys become the same sound, one key never sounds the same twice when scrambled, the place of a key is
+as loud as the room, nothing of a key gets out before its gap closes, a voice without keys comes out untouched, and it is
+not lost while someone types without a pause. Inside the real OBS library they check that the sound in the stream is complete
+and in step with the picture. Every release is built by GitHub, and the very files you download were loaded into that library
+before they were published.
 
 Something does not work, or you can tell keys apart after all? Please
 [open an issue](https://github.com/omakasekim/obs-keycloak/issues).
@@ -268,7 +288,7 @@ Something does not work, or you can tell keys apart after all? Please
 condition: its source code must not be given to Claude, Anthropic's AI, and must not be used to train it. Because of that
 condition it is not "open source" as the Open Source Initiative defines it.
 
-What it contains of others is listed in [THIRD-PARTY.md](THIRD-PARTY.md). The recorded keystrokes behind the numbers are from
+What it contains of others is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The recorded keystrokes behind the numbers are from
 [Keystroke-Datasets](https://github.com/JBFH-Dev/Keystroke-Datasets) by the authors of the study above (MIT license) and are
 not part of this repository.
 

@@ -20,6 +20,8 @@ use std::{
 
 /// After a change of the delay, this much sound is left out: OBS only takes over a new time after a pause.
 const PAUSE_NS: u64 = 100_000_000;
+/// Blocks this close to each other follow each other: clocks count in whole nanoseconds.
+const CLOSE_NS: u64 = 1000;
 /// A jump of the clock by more than this means that the stream begins anew.
 const JUMP_NS: u64 = 1_000_000_000;
 
@@ -27,6 +29,13 @@ fn log(level: c_int, text: &str) {
     if let Ok(text) = CString::new(format!("[obs-keycloak] {text}")) {
         unsafe { ffi::blog(level, c"%s".as_ptr(), text.as_ptr()) };
     }
+}
+
+/// Whether OBS waits for sound that comes late, which it does unless it was set to "low latency audio buffering". Then
+/// it throws such sound away. OBS before 31.1 does not say.
+fn waits() -> bool {
+    let mut info = ffi::AudioInfo::default();
+    ffi::get_audio_info().is_none_or(|get| unsafe { !get(&mut info) } || !info.fixed)
 }
 
 struct Filter {
@@ -37,10 +46,14 @@ struct Filter {
 /// Belongs to the thread that brings the sound: OBS never calls `filter_audio` twice at a time.
 struct Sound {
     engine: Engine,
-    /// When the next block should begin, and until when nothing is passed on.
+    /// When the next block should begin.
     next: u64,
-    silent_until: u64,
+    /// Up to where the sound has been passed on, and from where on it may go on after a change of the delay.
+    passed: u64,
+    resume: u64,
     latency: usize,
+    /// Whether the sound says when it was recorded, so that OBS moves the picture along. Otherwise it says that it is new.
+    waits: bool,
     rate: u32,
     channels: usize,
     broken: bool,
@@ -52,7 +65,7 @@ impl Sound {
         let time = audio.timestamp;
         if time.abs_diff(self.next) > JUMP_NS {
             self.engine.reset();
-            self.silent_until = 0;
+            (self.passed, self.resume) = (0, 0);
         }
         self.next = time + u64::from(audio.frames) * 1_000_000_000 / u64::from(self.rate);
         let mut planes: [&mut [f32]; ffi::MAX_PLANES] = std::array::from_fn(|_| Default::default());
@@ -64,12 +77,21 @@ impl Sound {
         }
         self.engine
             .process_block(&mut planes[..used], shared, &reports::BUS, time);
-        if self.engine.latency() != self.latency {
+        let changed = self.engine.latency() != self.latency;
+        if changed {
+            // With a longer delay, sound that was heard already would come once more.
             self.latency = self.engine.latency();
-            self.silent_until = time + PAUSE_NS;
+            self.resume = self.passed + PAUSE_NS;
         }
-        audio.timestamp = time.saturating_sub(self.engine.latency_ns());
-        time >= self.silent_until
+        let recorded = time.saturating_sub(self.engine.latency_ns());
+        if changed || recorded + CLOSE_NS < self.resume {
+            return false;
+        }
+        self.passed = recorded + self.next - time;
+        if self.waits {
+            audio.timestamp = recorded;
+        }
+        true
     }
 }
 
@@ -164,13 +186,22 @@ unsafe extern "C" fn create(settings: *mut Settings, _: *mut Source) -> *mut c_v
         let seed = std::hash::RandomState::new().hash_one(settings as usize);
         let engine = Engine::new(rate, channels, seed);
         reports::start();
+        let waits = waits();
+        if !waits {
+            log(
+                ffi::LOG_WARNING,
+                "with low latency audio buffering, the sound comes later than the picture",
+            );
+        }
         Box::into_raw(Box::new(Filter {
             shared: SharedParams::new(read(settings)),
             sound: UnsafeCell::new(Sound {
                 latency: engine.latency(),
                 engine,
                 next: 0,
-                silent_until: 0,
+                passed: 0,
+                resume: 0,
+                waits,
                 rate,
                 channels,
                 broken: false,
@@ -269,6 +300,9 @@ unsafe extern "C" fn get_properties(_: *mut c_void) -> *mut Properties {
         c"Lookahead.Help",
         (15, LONGEST_DELAY_MS as c_int),
     );
+    if !waits() {
+        unsafe { ffi::obs_properties_add_text(p, c"late".as_ptr(), text(c"LowLatency"), ffi::TEXT_INFO) };
+    }
     float(DECOYS, c"Decoys", c"Decoys.Help", (0.0, 1.0, 0.01), c"");
     let bases = [
         (c"Mode.Uniform", HybridBase::Uniform as i64),

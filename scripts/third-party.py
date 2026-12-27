@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes THIRD-PARTY.md: the licences of all code that is part of the plugin or the keyboard helper.
+"""Writes THIRD-PARTY-NOTICES.txt: the licences of all code that is part of the plugin or the keyboard helper.
 
     scripts/third-party.py            writes it
     scripts/third-party.py --check    fails if it is not up to date
@@ -65,10 +65,10 @@ def main():
            "written by `scripts/third-party.py`.", "", "## The standard library of Rust", "", "```text", RUST, "```"]
     for text, names in sorted(texts.items(), key=lambda t: t[1]):
         out += ["", "## " + ", ".join(names), "", "```text", text, "```"]
-    new, file = "\n".join(out) + "\n", ROOT / "THIRD-PARTY.md"
+    new, file = "\n".join(out) + "\n", ROOT / "THIRD-PARTY-NOTICES.txt"
     if "--check" in sys.argv[1:]:
         if not file.is_file() or file.read_text(encoding="utf-8") != new:
-            sys.exit("THIRD-PARTY.md is not up to date: run scripts/third-party.py")
+            sys.exit("THIRD-PARTY-NOTICES.txt is not up to date: run scripts/third-party.py")
     else:
         file.write_text(new, encoding="utf-8")
 

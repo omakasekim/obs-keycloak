@@ -15,6 +15,20 @@ fn only(mode: Mode) -> Params {
     }
 }
 
+trait WithHelper {
+    /// The standard: the reports of the helper, and the ear.
+    fn with_helper(self) -> Self;
+}
+
+impl WithHelper for Params {
+    fn with_helper(self) -> Self {
+        Self {
+            source: TriggerSource::Both,
+            ..self
+        }
+    }
+}
+
 /// 200 ms of silence, the key, and 200 ms more.
 fn pressed(key: &[f32]) -> Vec<f32> {
     let mut x = vec![0.0; 9600 + key.len() + 9600 + LATENCY];
@@ -174,10 +188,267 @@ fn a_voice_that_begins_with_a_key_is_back_at_once() {
         ..Params::default()
     };
     let out = run(&mut Engine::new(RATE, 1, 1), p, &x, &presses);
-    let energy = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
     let kept = energy(&out[24_000 + LATENCY + 9600..]) / energy(&x[24_000 + 9600..96_000 - LATENCY]);
     println!("{:.0} % of the voice", kept * 100.0);
     assert!(kept > 0.8, "{kept}");
+}
+
+fn loudest(x: &[f32]) -> f32 {
+    x.iter().fold(0.0f32, |p, x| p.max(x.abs()))
+}
+
+fn energy(x: &[f32]) -> f32 {
+    x.iter().map(|x| x * x).sum()
+}
+
+/// A key with a dull hit, a touch before it and a release after it. `at` is the hit.
+fn press_dull_key(x: &mut [f32], at: usize, low: f32) {
+    add(x, at - 1440, &key(&[(700.0, 1.0), (1800.0, 0.5)], 8.0), 0.01);
+    add(
+        x,
+        at,
+        &key(&[(low, 1.0), (2.3 * low, 0.6), (900.0, 0.2)], 25.0),
+        0.1,
+    );
+    add(x, at + 4320, &key(&[(600.0, 1.0), (2400.0, 0.3)], 6.0), 0.02);
+}
+
+/// "aah" for 300 ms.
+fn word(pitch: f32) -> Vec<f32> {
+    let sample = |i: usize| {
+        let t = i as f32 / RATE as f32;
+        let loud = (t / 0.015).min(1.0) * ((0.3 - t) / 0.06).min(1.0);
+        let tones = (1..25).map(|h| {
+            let hz = h as f32 * pitch;
+            let near = |formant: f32| (-((hz - formant) / 180.0).powi(2)).exp();
+            (0.03 + near(700.0) + 0.6 * near(1200.0) + 0.3 * near(2500.0)) * (2.0 * PI * hz * t).sin()
+        });
+        0.05 * loud * tones.sum::<f32>()
+    };
+    (0..14_400).map(sample).collect()
+}
+
+/// Whoever types without a pause leaves no moment in which the voice could be heard alone.
+#[test]
+fn a_voice_is_not_lost_while_someone_types_loudly_and_without_a_pause() {
+    let mut dice = Dice(4);
+    for ms in [150, 200, 250] {
+        // Twenty keys in silence, so that the keyboard is known. Then the voice begins.
+        let (from, long) = (480_000, 1_440_000);
+        let mut voice: Vec<f32> = (0..long).map(|_| dice.roll(-3e-4, 3e-4)).collect();
+        // Soft, and the keys are loud and have three sounds: the touch, the hit, and the way up.
+        add(&mut voice, from, &speech(long - from, 5), 0.25);
+        let presses: Vec<_> = (1..20)
+            .map(|k| k * 24_000)
+            .chain((from + 9600..long - 24_000).step_by(48 * ms))
+            .collect();
+        let mut typed = voice.clone();
+        for at in &presses {
+            let parts = [(dice.roll(400.0, 1500.0), 1.0), (dice.roll(2000.0, 6000.0), 0.7)];
+            add(&mut typed, *at - 1440, &key(&parts, 6.0), 0.5);
+            add(&mut typed, *at, &key(&parts, 10.0), 2.0);
+            add(&mut typed, *at + 4320, &key(&parts, 8.0), 1.0);
+        }
+        let out = run(
+            &mut Engine::new(RATE, 1, 1),
+            only(Mode::Mute).with_helper(),
+            &typed,
+            &presses,
+        );
+        // By pieces of 20 ms: how much of the voice is in what comes out?
+        let (mut all, mut gone, mut row, mut longest) = (0, 0, 0, 0);
+        for at in (from + 24_000..long - 48_000).step_by(960) {
+            let (voice, out) = (&voice[at..at + 960], &out[at + LATENCY..at + LATENCY + 960]);
+            if energy(voice) < 960.0 * 0.0035 * 0.0035 {
+                continue;
+            }
+            let share = voice.iter().zip(out).map(|(v, o)| v * o).sum::<f32>() / energy(voice);
+            (all, gone) = (all + 1, gone + usize::from(share < 0.25));
+            row = if share < 0.25 { row + 1 } else { 0 };
+            longest = longest.max(row);
+        }
+        let (share, longest) = (100.0 * gone as f32 / all as f32, 20 * longest);
+        println!("a key every {ms} ms: {share:.1} % of the voice is lost, at most {longest} ms in a row");
+        assert!(share < 8.0 && longest <= 120, "{share} %, {longest} ms");
+    }
+}
+
+/// The filter must not take its own filling for the room, nor the humming desk for a voice.
+#[test]
+fn after_a_long_time_of_typing_the_room_is_as_loud_as_before() {
+    let (mut dice, noise) = (Dice(6), 1e-3);
+    let mut x: Vec<f32> = (0..1_200_000).map(|_| dice.roll(-noise, noise)).collect();
+    let hum: Vec<f32> = (0..16_800)
+        .map(|i| {
+            let t = i as f32 / RATE as f32;
+            let tones = [95.0, 211.0, 338.0, 700.0].map(|hz: f32| (2.0 * PI * hz * t).sin());
+            0.04 * tones.iter().sum::<f32>() * (-t / 0.05).exp() * ((0.35 - t) / 0.05).min(1.0)
+        })
+        .collect();
+    let presses: Vec<_> = (5..100).map(|k| k * 9600).chain([1_056_000, 1_104_000]).collect();
+    for at in &presses {
+        let parts = [(dice.roll(400.0, 1500.0), 1.0), (dice.roll(2000.0, 6000.0), 0.7)];
+        add(&mut x, *at, &key(&parts, 10.0), 2.0);
+        add(&mut x, *at, &hum, 1.0);
+    }
+    let level = |x: &[f32]| 10.0 * (energy(x) / x.len() as f32).log10();
+    let room = level(&x[..9600]);
+    for (name, reports) in [("with the helper", &presses[..]), ("by ear", &[][..])] {
+        let p = only(Mode::Mute);
+        let p = if reports.is_empty() { p } else { p.with_helper() };
+        let out = run(&mut Engine::new(RATE, 1, 1), p, &x, reports);
+        for second in [3, 10, 18] {
+            let from = LATENCY + second * RATE as usize;
+            let louder = level(&out[from..from + RATE as usize]) - room;
+            println!("{name}, second {second}: {louder:.1} dB louder than the room");
+            assert!(louder.abs() < 3.0, "{name}: {louder} dB");
+        }
+        for at in &presses[90..] {
+            let left = loudest(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
+            assert!(left < 6.0 * noise, "{name}: {left} is left of the key at {at}");
+        }
+    }
+}
+
+/// Half a decibel would do to tell where a key was, if someone looks at many of them.
+#[test]
+fn the_place_of_a_key_is_neither_louder_nor_softer_than_the_room() {
+    let (mut dice, noise) = (Dice(8), 1e-3);
+    let presses: Vec<_> = (1..160).map(|k| k * 24_011).collect();
+    let mut x: Vec<f32> = (0..161 * 24_011).map(|_| dice.roll(-noise, noise)).collect();
+    let room = energy(&x) / x.len() as f32;
+    for at in &presses {
+        let parts = [(dice.roll(400.0, 1500.0), 1.0), (dice.roll(2000.0, 6000.0), 0.7)];
+        add(&mut x, *at, &key(&parts, 10.0), 2.0);
+    }
+    for (name, reports) in [("with the helper", &presses[..]), ("by ear", &[][..])] {
+        let p = only(Mode::Mute);
+        let p = if reports.is_empty() { p } else { p.with_helper() };
+        let out = run(&mut Engine::new(RATE, 1, 1), p, &x, reports);
+        // All of it, and what is left of it below some 1500 Hz: there the filter knows the room less well.
+        let low: Vec<f32> = out.windows(16).map(|w| w.iter().sum::<f32>() / 4.0).collect();
+        for (sound, name, most) in [(&out, name, 0.2), (&low, &format!("{name}, low tones"), 0.4)] {
+            let (mut softest, mut loudest) = (0.0f32, 0.0f32);
+            // By pieces of 10 ms, on average over all keys but the first ones.
+            for after in (-4800..14_400).step_by(240) {
+                let piece = |at: &usize| {
+                    let from = (*at as i64 + LATENCY as i64 + after) as usize;
+                    energy(&sound[from..from + 480]) / 480.0
+                };
+                let level = presses[8..158].iter().map(piece).sum::<f32>() / 150.0;
+                let louder = 10.0 * (level / room).log10();
+                (softest, loudest) = (softest.min(louder), loudest.max(louder));
+            }
+            println!("{name}: {softest:.2} to {loudest:.2} dB against the room");
+            assert!(
+                softest > -most && loudest < most,
+                "{name}: {softest} to {loudest} dB"
+            );
+        }
+    }
+}
+
+/// The switch for a test, and any other program, can report keys that nobody presses.
+#[test]
+fn reports_without_a_key_teach_the_filter_nothing() {
+    let mut dice = Dice(8);
+    let (from, long) = (1_440_000, 2_160_000);
+    let mut voice: Vec<f32> = (0..long).map(|_| dice.roll(-3e-4, 3e-4)).collect();
+    add(&mut voice, from, &speech(long - from, 5), 1.0);
+    let known: Vec<_> = (1..20).map(|k| k * 24_000).collect();
+    let later: Vec<_> = (from + 9600..long - 24_000).step_by(19_200).collect();
+    let mut typed = voice.clone();
+    for at in known.iter().chain(&later) {
+        add(&mut typed, *at, &low_key(), 0.5);
+    }
+    let left = |reports: Vec<usize>| {
+        let out = run(
+            &mut Engine::new(RATE, 1, 1),
+            only(Mode::Mute).with_helper(),
+            &typed,
+            &reports,
+        );
+        let rest = |at: &usize| {
+            let (out, voice) = (&out[at + LATENCY..at + LATENCY + 960], &voice[*at..at + 960]);
+            out.iter().zip(voice).map(|(o, v)| (o - v) * (o - v)).sum::<f32>()
+        };
+        10.0 * later.iter().map(rest).sum::<f32>().log10()
+    };
+    let honest: Vec<_> = known.iter().chain(&later).copied().collect();
+    let nobody = (520_000..from - 48_000).step_by(4800);
+    let fooled = honest.iter().copied().chain(nobody).collect();
+    let (honest, fooled) = (left(honest), left(fooled));
+    println!("left of the keys: {honest:.1} dB, after 180 reports of nothing {fooled:.1} dB");
+    assert!(fooled < honest + 1.0);
+}
+
+#[test]
+fn a_word_that_begins_before_a_key_keeps_its_beginning() {
+    let mut dice = Dice(7);
+    let mut x: Vec<f32> = (0..480_000).map(|_| dice.roll(-3e-4, 3e-4)).collect();
+    let presses: Vec<_> = (1..10).map(|k| k * 48_000).collect();
+    let (lead, cover) = (48 * 170, 48 * 60);
+    for (k, at) in presses.iter().enumerate() {
+        press_dull_key(&mut x, *at, 200.0);
+        if k > 3 {
+            add(&mut x, at - lead, &word(100.0 + 12.0 * k as f32), 1.0);
+        }
+    }
+    let out = run(
+        &mut Engine::new(RATE, 1, 1),
+        only(Mode::Mute).with_helper(),
+        &x,
+        &presses,
+    );
+    for at in &presses[4..] {
+        let part = at - lead - 480..at - cover;
+        let same = out[part.start + LATENCY..part.end + LATENCY] == x[part];
+        assert!(same, "the beginning of the word before {at} is gone");
+    }
+}
+
+/// On the keyboard of another computer, or in a field for passwords.
+#[test]
+fn in_a_silent_room_keys_that_the_helper_does_not_see_are_covered_too() {
+    let (mut dice, noise) = (Dice(5), 3e-4);
+    let mut x: Vec<f32> = (0..288_000).map(|_| dice.roll(-noise, noise)).collect();
+    let presses: Vec<_> = (1..11).map(|k| k * 24_000).collect();
+    presses.iter().for_each(|at| press_dull_key(&mut x, *at, 220.0));
+    // It runs, and reports another key long afterwards.
+    let out = run(
+        &mut Engine::new(RATE, 1, 1),
+        only(Mode::Mute).with_helper(),
+        &x,
+        &[287_000],
+    );
+    for at in &presses {
+        let left = loudest(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
+        assert!(left < 5.0 * noise, "{left} at {at}");
+    }
+}
+
+#[test]
+fn a_key_on_its_way_stays_covered_when_the_filter_is_bypassed() {
+    let (mut dice, noise) = (Dice(5), 3e-4);
+    let mut x: Vec<f32> = (0..144_000).map(|_| dice.roll(-noise, noise)).collect();
+    let typed = {
+        press_dull_key(&mut x, 48_000, 220.0);
+        press_dull_key(&mut x, 96_000, 220.0);
+        x.clone()
+    };
+    let (shared, bus) = (SharedParams::new(only(Mode::Mute)), TriggerBus::new());
+    let mut engine = Engine::new(RATE, 1, 1);
+    // Switched on a tenth of a second after the first key, which has not come out yet.
+    let (before, after) = x.split_at_mut(52_800);
+    engine.process_block(&mut [before], &shared, &bus, 0);
+    shared.store(Params {
+        bypass: true,
+        ..only(Mode::Mute)
+    });
+    engine.process_block(&mut [after], &shared, &bus, 1_100_000_000);
+    let left = loudest(&x[48_000 + LATENCY - 2880..48_000 + LATENCY + 9600]);
+    assert!(left < 5.0 * noise, "{left}");
+    assert!(x[96_000 - 4800 + LATENCY..] == typed[96_000 - 4800..typed.len() - LATENCY]);
 }
 
 /// A game takes the whole processor, and the program that reports the keys gets its turn too late.
@@ -186,31 +457,17 @@ fn a_late_report_leaves_nothing_of_a_key_in_a_silent_room() {
     let (mut dice, noise) = (Dice(9), 3e-4);
     let mut x: Vec<f32> = (0..336_000).map(|_| dice.roll(-noise, noise)).collect();
     let presses: Vec<_> = (1..13).map(|k| k * 24_000).collect();
-    for at in &presses {
-        add(&mut x, at - 1440, &key(&[(700.0, 1.0), (1800.0, 0.5)], 8.0), 0.01);
-        add(
-            &mut x,
-            *at,
-            &key(&[(230.0, 1.0), (530.0, 0.6), (900.0, 0.2)], 25.0),
-            0.1,
-        );
-        add(&mut x, at + 4320, &key(&[(600.0, 1.0), (2400.0, 0.3)], 6.0), 0.02);
-    }
-    let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+    presses.iter().for_each(|at| press_dull_key(&mut x, *at, 230.0));
     for late in [0, 30, 60, 100, 150] {
         let late = late * RATE as usize / 1000;
         let keys: Vec<_> = presses
             .iter()
             .flat_map(|at| [(at + late, true), (at + 4320 + late, false)])
             .collect();
-        // Without the detector for sharp clicks: most keys have none.
-        let p = Params {
-            source: TriggerSource::Hook,
-            ..only(Mode::Mute)
-        };
+        let p = only(Mode::Mute).with_helper();
         let out = run_reports(&mut Engine::new(RATE, 1, 1), p, &x, &keys);
         for at in &presses {
-            let left = peak(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
+            let left = loudest(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
             assert!(left < 5.0 * noise, "{left} at {at}, reports {late} samples late");
         }
     }
@@ -226,41 +483,18 @@ fn the_ear_tells_a_dull_key_in_a_silent_room_from_a_word() {
     let presses: Vec<_> = (1..9).map(|k| k * 24_000).collect();
     for at in &presses {
         let low = dice.roll(150.0, 260.0);
-        add(&mut x, at - 1440, &key(&[(700.0, 1.0), (1800.0, 0.5)], 8.0), 0.01);
-        add(
-            &mut x,
-            *at,
-            &key(&[(low, 1.0), (2.3 * low, 0.6), (900.0, 0.2)], 25.0),
-            0.1,
-        );
-        add(&mut x, at + 4320, &key(&[(600.0, 1.0), (2400.0, 0.3)], 6.0), 0.02);
+        press_dull_key(&mut x, *at, low);
     }
-    let p = Params {
-        source: TriggerSource::Audio,
-        ..only(Mode::Mute)
-    };
-    let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+    let p = only(Mode::Mute);
     let out = run(&mut Engine::new(RATE, 1, 1), p, &x, &[]);
     for at in &presses {
-        let left = peak(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
+        let left = loudest(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
         assert!(left < 5.0 * noise, "{left} at {at}");
     }
 
     let mut x = quiet;
     for (k, at) in presses.iter().enumerate() {
-        // "aah", each in another pitch.
-        let pitch = 100.0 + 12.0 * k as f32;
-        let word = (0..14_400).map(|i| {
-            let t = i as f32 / RATE as f32;
-            let loud = (t / 0.015).min(1.0) * ((0.3 - t) / 0.06).min(1.0);
-            let tones = (1..25).map(|h| {
-                let hz = h as f32 * pitch;
-                let near = |formant: f32| (-((hz - formant) / 180.0).powi(2)).exp();
-                (0.03 + near(700.0) + 0.6 * near(1200.0) + 0.3 * near(2500.0)) * (2.0 * PI * hz * t).sin()
-            });
-            0.05 * loud * tones.sum::<f32>()
-        });
-        add(&mut x, *at, &word.collect::<Vec<_>>(), 1.0);
+        add(&mut x, *at, &word(100.0 + 12.0 * k as f32), 1.0);
     }
     let out = run(&mut Engine::new(RATE, 1, 1), p, &x, &[]);
     for at in &presses {
@@ -289,12 +523,11 @@ fn a_key_that_rings_on_is_covered_to_its_end() {
         let mut x: Vec<f32> = (0..96_000).map(|_| dice.roll(-1e-4, 1e-4)).collect();
         let presses = [9600, 38_400, 67_200];
         presses.iter().for_each(|at| add(&mut x, *at, &sound, 1.0));
-        let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
         // Long after the usual 60 ms it still has a tenth of its loudness, or nearly.
-        assert!(peak(&x[9600 + 48 * late..9600 + 48 * late + 1920]) > 0.005);
+        assert!(loudest(&x[9600 + 48 * late..9600 + 48 * late + 1920]) > 0.005);
         let out = run(&mut Engine::new(RATE, 1, 1), only(Mode::Mute), &x, &[]);
         for at in presses {
-            let left = peak(&out[at + LATENCY - 480..at + LATENCY + 16_800]);
+            let left = loudest(&out[at + LATENCY - 480..at + LATENCY + 16_800]);
             assert!(left < 0.003, "{name}, at {at}: {left}");
         }
     }
@@ -326,8 +559,7 @@ fn nothing_of_the_key_gets_out_before_the_cover_closes() {
     for k in [low_key(), high_key(), key(&[(400.0, 1.0), (4000.0, 0.7)], 10.0)] {
         let x = pressed(&k);
         let out = run(&mut Engine::new(RATE, 1, 1), p, &x, &[]);
-        let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
-        let leak = 20.0 * (peak(&out) / peak(&x)).log10();
+        let leak = 20.0 * (loudest(&out) / loudest(&x)).log10();
         println!("leak: {leak:.1} dB");
         assert!(leak < -35.0, "{leak} dB");
     }
@@ -344,7 +576,6 @@ fn the_hook_covers_what_is_too_faint_to_hear() {
         source: TriggerSource::Hook,
         ..Params::default()
     };
-    let energy = |x: &[f32]| x.iter().map(|x| x * x).sum::<f32>();
     // The system reports the key 10 ms after it sounded.
     let hidden = run(&mut Engine::new(RATE, 1, 1), p, &x, &[9600 + 480]);
     assert!(
@@ -365,13 +596,14 @@ fn the_hook_covers_what_is_too_faint_to_hear() {
     assert!((energy(&heard) / energy(&x) - 1.0).abs() < 1e-3);
 }
 
-/// Where the clicks of a signal begin.
+/// Where the clicks of a signal begin: it gets loud after 10 ms of silence.
 fn clicks(out: &[f32]) -> Vec<usize> {
-    let mut found: Vec<usize> = Vec::new();
-    for (i, x) in out.iter().enumerate() {
-        if x.abs() > 0.004 && found.last().is_none_or(|l| i - l > 2400) {
+    let (mut found, mut last) = (Vec::new(), None);
+    for (i, _) in out.iter().enumerate().filter(|(_, x)| x.abs() > 0.004) {
+        if last.is_none_or(|l| i - l > 480) {
             found.push(i);
         }
+        last = Some(i);
     }
     found
 }
@@ -551,7 +783,6 @@ fn a_microphone_on_one_channel_is_covered_as_well_as_on_two() {
         );
         add(&mut typed, *at, &k, 1.0);
     }
-    let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
     for (name, right) in [
         ("one channel", vec![0.0; typed.len()]),
         ("two channels", typed.clone()),
@@ -560,7 +791,7 @@ fn a_microphone_on_one_channel_is_covered_as_well_as_on_two() {
         let (shared, bus) = (SharedParams::new(only(Mode::Mute)), TriggerBus::new());
         let (mut left, mut other) = (typed.clone(), right.clone());
         engine.process_block(&mut [&mut left, &mut other], &shared, &bus, 0);
-        let left_over = peak(&left) / peak(&typed);
+        let left_over = loudest(&left) / loudest(&typed);
         println!("{name}: {left_over:.5} of the keys is left");
         assert!(left_over < 0.005, "{name}: {left_over}");
         if right[presses[0]..] == typed[presses[0]..] {
@@ -569,7 +800,7 @@ fn a_microphone_on_one_channel_is_covered_as_well_as_on_two() {
                 "one microphone on two channels is no longer in the middle"
             );
         } else {
-            assert!(peak(&other) < 1e-4);
+            assert!(loudest(&other) < 1e-4);
         }
     }
 }

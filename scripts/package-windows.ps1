@@ -21,8 +21,8 @@ New-Item -ItemType Directory -Force "$plugin\bin\64bit", "$plugin\data\locale" |
 Copy-Item "target\$target\release\obs_keycloak.dll" "$plugin\bin\64bit\obs-keycloak.dll"
 Copy-Item "target\$target\release\keycloak-hook.exe" $out
 Copy-Item crates\keycloak-obs\data\locale\*.ini "$plugin\data\locale"
-Copy-Item LICENSE, THIRD-PARTY.md "$plugin\data"
-Copy-Item LICENSE, THIRD-PARTY.md, README.md $out
+Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "$plugin\data"
+Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt, README.md $out
 
 $zip = "dist\obs-keycloak-$version-$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }

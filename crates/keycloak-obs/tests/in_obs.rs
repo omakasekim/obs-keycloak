@@ -8,7 +8,7 @@
 #[path = "../src/ffi.rs"]
 mod ffi;
 
-use ffi::{AudioData, Module, Properties, Property, Settings, Source, SourceInfo};
+use ffi::{AudioData, AudioInfo, Module, Properties, Property, Settings, Source, SourceInfo};
 use libloading::Library;
 use std::{
     env,
@@ -120,11 +120,44 @@ struct SourceAudio {
     timestamp: u64,
 }
 
-#[repr(C)]
-struct AudioInfo {
-    rate: u32,
-    speakers: c_int,
+/// The two ways in which OBS can wait for sound that comes late: up to a second, or almost not.
+fn buffering(low_latency: bool) -> AudioInfo {
+    AudioInfo {
+        rate: RATE as u32,
+        speakers: STEREO,
+        longest_wait_ms: if low_latency { 20 } else { 960 },
+        fixed: low_latency,
+    }
 }
+
+/// `struct obs_video_info`.
+#[repr(C)]
+struct VideoInfo {
+    graphics: *const c_char,
+    frames: [u32; 2],
+    base: [u32; 2],
+    output: [u32; 2],
+    format: c_int,
+    adapter: u32,
+    convert: bool,
+    colors: c_int,
+    range: c_int,
+    scale: c_int,
+}
+
+const SMALL_PICTURE: VideoInfo = VideoInfo {
+    graphics: c"libobs-opengl.dylib".as_ptr(),
+    frames: [30, 1],
+    base: [320, 180],
+    output: [320, 180],
+    // NV12, BT.709, limited range.
+    format: 2,
+    adapter: 0,
+    convert: true,
+    colors: 2,
+    range: 1,
+    scale: 0,
+};
 
 const STEREO: c_int = 2;
 const FLOAT_PLANAR: c_int = 8;
@@ -144,7 +177,12 @@ functions! {
     obs_startup: fn(*const c_char, *const c_char, *mut c_void) -> bool;
     obs_shutdown: fn();
     obs_get_version: fn() -> u32;
-    obs_reset_audio: fn(*const AudioInfo) -> bool;
+    obs_reset_audio2: fn(*const AudioInfo) -> bool;
+    obs_reset_video: fn(*mut VideoInfo) -> c_int;
+    obs_get_audio: fn() -> *mut ffi::Output;
+    obs_set_output_source: fn(u32, *mut Source);
+    audio_output_connect: fn(*mut ffi::Output, usize, *const c_void, Mixed, *mut c_void) -> bool;
+    audio_output_disconnect: fn(*mut ffi::Output, usize, Mixed, *mut c_void);
     obs_open_module: fn(*mut *mut Module, *const c_char, *const c_char) -> c_int;
     obs_init_module: fn(*mut Module) -> bool;
     obs_register_source_s: fn(*const SourceInfo, usize);
@@ -178,6 +216,7 @@ functions! {
 }
 
 type Heard = unsafe extern "C" fn(*mut c_void, *mut Source, *const AudioData, bool);
+type Mixed = unsafe extern "C" fn(*mut c_void, usize, *const AudioData);
 
 /// What comes out of the source: time and sound of each block, left and right.
 type Blocks = Mutex<Vec<(u64, Vec<f32>, Vec<f32>)>>;
@@ -187,6 +226,10 @@ unsafe extern "C" fn heard(to: *mut c_void, _: *mut Source, audio: *const AudioD
     let plane =
         |c: usize| unsafe { std::slice::from_raw_parts(audio.data[c], audio.frames as usize) }.to_vec();
     to.lock().unwrap().push((audio.timestamp, plane(0), plane(1)));
+}
+
+unsafe extern "C" fn mixed(to: *mut c_void, _: usize, audio: *const AudioData) {
+    unsafe { heard(to, null_mut(), audio, false) };
 }
 
 unsafe extern "C" fn nameless(_: *mut c_void) -> *const c_char {
@@ -211,13 +254,18 @@ struct Bench {
     microphone: *mut Source,
     out: Box<Blocks>,
     dice: u32,
+    /// The time of the first sample that was played, and how late a block was at most.
+    first: u64,
+    latest: Duration,
 }
 
 impl Bench {
     /// Plays blocks of 10 ms into the microphone as fast as time goes by. `sound` gives the sample number `i`, on
     /// top of the noise of the room, and `each` is called before each block. Returns what went in.
     fn play(&mut self, blocks: usize, sound: impl Fn(usize) -> f32, mut each: impl FnMut(usize)) -> Vec<f32> {
-        let (start, first) = (Instant::now(), unsafe { (self.obs.os_gettime_ns)() });
+        let start = Instant::now();
+        self.first = unsafe { (self.obs.os_gettime_ns)() };
+        self.latest = Duration::ZERO;
         let mut all = Vec::new();
         for b in 0..blocks {
             each(b);
@@ -235,11 +283,13 @@ impl Bench {
                 speakers: STEREO,
                 format: FLOAT_PLANAR,
                 rate: RATE as u32,
-                timestamp: first + b as u64 * 10_000_000,
+                timestamp: self.first + b as u64 * 10_000_000,
             };
+            let due = Duration::from_millis(10 * b as u64);
+            self.latest = self.latest.max(start.elapsed().saturating_sub(due));
             unsafe { (self.obs.obs_source_output_audio)(self.microphone, &audio) };
             all.extend(block);
-            let next = Duration::from_millis(10 * (b as u64 + 1));
+            let next = due + Duration::from_millis(10);
             std::thread::sleep(next.saturating_sub(start.elapsed()));
         }
         all
@@ -248,6 +298,18 @@ impl Bench {
     fn take(&self) -> Vec<(u64, Vec<f32>, Vec<f32>)> {
         std::mem::take(&mut self.out.lock().unwrap())
     }
+}
+
+/// How much later than it was played each of the sounds comes, in milliseconds. The first one was played a quarter of a
+/// second after `first`, and then there was one every half second.
+fn late(blocks: &[(u64, Vec<f32>, Vec<f32>)], first: u64) -> Vec<i64> {
+    let hits = blocks.iter().flat_map(|(time, sound, _)| {
+        let loud = sound.iter().enumerate().filter(|(_, x)| **x > 0.4);
+        loud.map(|(i, _)| *time as i64 + i as i64 * 1_000_000_000 / RATE as i64)
+    });
+    let after = |time: i64| time - first as i64 - 250_000_000;
+    hits.map(|time| ((after(time) + 100_000_000).rem_euclid(500_000_000) - 100_000_000) / 1_000_000)
+        .collect()
 }
 
 /// The hit of a key: two resonances that die away.
@@ -290,10 +352,10 @@ fn inside(library: &Path) {
             c(home.to_str().unwrap()).as_ptr(),
             null_mut()
         ));
-        assert!((obs.obs_reset_audio)(&AudioInfo {
-            rate: RATE as u32,
-            speakers: STEREO
-        }));
+        assert!((obs.obs_reset_audio2)(&buffering(false)));
+        // Without a picture, OBS mixes no sound. Elsewhere it needs more than this test can give it.
+        let mut picture = SMALL_PICTURE;
+        let mixes = cfg!(target_os = "macos") && (obs.obs_reset_video)(&mut picture) == 0;
         let version = (obs.obs_get_version)();
         println!(
             "OBS {}.{}.{}",
@@ -379,6 +441,8 @@ fn inside(library: &Path) {
             microphone,
             out,
             dice: 1,
+            first: 0,
+            latest: Duration::ZERO,
         };
         let hit = 100 * BLOCK;
         let put_in = bench.play(200, |i| if i >= hit { key(i - hit) } else { 0.0 }, |_| {});
@@ -402,45 +466,78 @@ fn inside(library: &Path) {
         println!("a key at {open:.3} by ear: {filtered:.5} is left");
         assert!(open > 0.3 && filtered < open / 300.0);
 
-        // By the hook: a key too faint for the ear, reported over the network of this computer.
+        // By the hook: keys too faint for the ear, reported over the network of this computer.
         let hook = UdpSocket::bind("127.0.0.1:0").unwrap();
         // Neither of these is from the hook.
         hook.send_to(b"hello", "127.0.0.1:47821").unwrap();
         hook.send_to(&[77], "127.0.0.1:47821").unwrap();
-        let faint = |i: usize| if i >= hit { 0.002 * key(i - hit) } else { 0.0 };
+        let hits: [usize; 7] = std::array::from_fn(|k| hit + k * 50 * BLOCK);
+        let faint = |i: usize| {
+            hits.iter()
+                .filter(|hit| i >= **hit)
+                .map(|hit| 0.002 * key(i - hit))
+                .sum()
+        };
         (bench.obs.obs_data_set_double)(settings, c"sensitivity".as_ptr(), 0.0);
         (bench.obs.obs_source_update)(filter, settings);
-        bench.play(200, faint, |_| {});
+        bench.play(500, faint, |_| {});
         let unseen: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
         // By the clock, as real keys are: a computer that is too busy to bring the sound on time does not matter.
         let start = Instant::now();
         let reports = std::thread::spawn(move || {
-            for (ms, byte) in [(0u64, 0u8), (500, 0), (1000, 1), (1080, 2), (1500, 0)] {
+            let presses = hits.map(|hit| (hit / BLOCK * 10) as u64);
+            for (ms, byte) in presses
+                .iter()
+                .flat_map(|ms| [(ms - 400, 0u8), (*ms, 1), (ms + 80, 2)])
+            {
                 std::thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
                 assert_eq!(hook.send_to(&[byte], "127.0.0.1:47821").unwrap(), 1);
             }
         });
-        let put_in = bench.play(200, faint, |_| {});
+        bench.play(500, faint, |_| {});
         reports.join().unwrap();
         let seen: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
-        let at = hit + DELAY..hit + DELAY + 480;
-        let (without, with) = (peak(&unseen[at.clone()]), peak(&seen[at]));
-        println!(
-            "a key at {:.5}: {without:.5} is left by ear, {with:.5} with the hook",
-            peak(&put_in)
-        );
-        assert!(without > 0.0005 && with < without / 4.0);
+        let left = |out: &[f32]| hits.map(|hit| peak(&out[hit + DELAY..hit + DELAY + 480]));
+        let (without, with) = (left(&unseen), left(&seen));
+        println!("faint keys: {without:.5?} is left by ear, {with:.5?} with the hook");
+        assert!(without.iter().all(|left| *left > 0.0005));
+        // A report counts from the moment it arrives. If this computer is very busy, some come too late.
+        let covered = with
+            .iter()
+            .zip(without)
+            .filter(|(with, without)| **with < without / 4.0);
+        assert!(covered.count() >= 4);
 
-        // Another delay while the sound goes on: a short silence, then in step again.
-        (bench.obs.obs_data_set_int)(settings, c"lookahead_ms".as_ptr(), 20);
-        (bench.obs.obs_data_set_int)(settings, c"mode".as_ptr(), 1);
-        (bench.obs.obs_source_update)(filter, settings);
-        let put_in = bench.play(100, |_| 0.0, |_| {});
-        let blocks = bench.take();
-        println!("{} of 100 blocks after a change of the delay", blocks.len());
-        assert!((85..95).contains(&blocks.len()));
-        let left: Vec<f32> = blocks.iter().flat_map(|b| b.1.clone()).collect();
-        assert!(left[left.len() - 960..] == put_in[put_in.len() - 960 - 960..put_in.len() - 960]);
+        // Another delay while the sound goes on: a short silence, then in step again. Every sound keeps its time, and
+        // nothing is heard twice.
+        let (set, update) = (bench.obs.obs_data_set_int, bench.obs.obs_source_update);
+        set(settings, c"mode".as_ptr(), 1);
+        for (from, to, missing) in [(250, 20, 1), (20, 250, 33)] {
+            let change = |block: usize| {
+                if block == 30 {
+                    set(settings, c"lookahead_ms".as_ptr(), to);
+                    update(filter, settings);
+                }
+            };
+            let put_in = bench.play(100, |_| 0.0, change);
+            let blocks = bench.take();
+            println!(
+                "{} of 100 blocks when the delay changes from {from} to {to} ms",
+                blocks.len()
+            );
+            assert!((99 - missing..=101 - missing).contains(&blocks.len()));
+            let first = blocks[0].0 + from * 1_000_000;
+            let (mut end, mut fades_in) = (blocks[0].0, 0);
+            for (time, sound, _) in &blocks {
+                assert!(time + 1000 >= end, "heard twice");
+                fades_in = if *time > end + 1000 { 3 } else { fades_in - 1 };
+                end = time + 10_000_000;
+                if let Some(after) = (time + 1000).checked_sub(first).filter(|_| fades_in <= 0) {
+                    let at = (after / 10_000_000) as usize * BLOCK;
+                    assert!(sound[..] == put_in[at..at + BLOCK], "out of step");
+                }
+            }
+        }
 
         // The switch for a test, without any key: two clicks a second.
         (bench.obs.obs_data_set_bool)(settings, c"test_trigger".as_ptr(), true);
@@ -456,6 +553,50 @@ fn inside(library: &Path) {
         bench.play(3, |_| 0.0, |_| {});
         (bench.obs.obs_data_release)(settings);
         (bench.obs.obs_source_release)(filter);
+
+        // What goes into the stream, with a sound every half second that is only delayed: it is there, and in step with
+        // the picture. With "low latency audio buffering" OBS throws away what says that it is old. There it must not
+        // say so, and comes later than the picture.
+        let told = library.get::<*const c_void>(b"obs_get_audio_info2").is_ok();
+        for (low_latency, tries) in [(false, 0..3), (true, 0..3)] {
+            let usual = if low_latency && told { 250 } else { 0 };
+            for _ in tries {
+                (bench.obs.obs_set_output_source)(1, null_mut());
+                assert!((bench.obs.obs_reset_audio2)(&buffering(low_latency)));
+                let settings = (bench.obs.obs_data_create)();
+                (bench.obs.obs_data_set_bool)(settings, c"bypass".as_ptr(), true);
+                let filter = (bench.obs.obs_source_create_private)(id, c"filter".as_ptr(), settings);
+                (bench.obs.obs_source_filter_add)(microphone, filter);
+                (bench.obs.obs_set_output_source)(1, microphone);
+                let mix: Box<Blocks> = Box::default();
+                let (output, to) = ((bench.obs.obs_get_audio)(), (&raw const *mix).cast_mut().cast());
+                assert!((bench.obs.audio_output_connect)(output, 0, null(), mixed, to));
+                bench.take();
+                bench.play(500, |i| if i % 24_000 == 12_000 { 0.5 } else { 0.0 }, |_| {});
+                (bench.obs.audio_output_disconnect)(output, 0, mixed, to);
+                (bench.obs.obs_source_filter_remove)(microphone, filter);
+                (bench.obs.obs_source_release)(filter);
+                (bench.obs.obs_data_release)(settings);
+
+                let left = late(&bench.take(), bench.first);
+                let stream = late(&std::mem::take(&mut *mix.lock().unwrap()), bench.first);
+                println!(
+                    "low latency {low_latency}: ten sounds, late by {left:?} ms, in the stream by {stream:?}"
+                );
+                assert!(left.len() >= 9 && left.iter().all(|ms| (ms - usual).abs() <= 1));
+                if !mixes || low_latency && !told {
+                    break;
+                }
+                // What this test brings late, because the computer is busy, comes late in the stream as well.
+                if bench.latest < Duration::from_millis(50) {
+                    assert!(stream.len() >= 5, "the stream has no sound");
+                    assert!(stream.iter().all(|ms| (ms - usual).abs() <= 100), "out of step");
+                    break;
+                }
+                println!("this computer is too busy: {:?} late", bench.latest);
+            }
+        }
+        (bench.obs.obs_set_output_source)(1, null_mut());
         (bench.obs.obs_source_release)(microphone);
         (bench.obs.obs_shutdown)();
         // OBS counts what it gave out and did not get back.

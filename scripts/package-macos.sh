@@ -36,9 +36,14 @@ bundle=$out/obs-keycloak.plugin
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/locale"
 lipo -create "${plugins[@]}" -output "$bundle/Contents/MacOS/obs-keycloak"
 lipo -create "${hooks[@]}" -output "$out/keycloak-hook"
+# A library knows itself by the path where it was built, unless it is given a name.
+install_name_tool -id obs-keycloak "$bundle/Contents/MacOS/obs-keycloak" 2>/dev/null
+for program in "$bundle/Contents/MacOS/obs-keycloak" "$out/keycloak-hook"; do
+  ! grep -qaF "$HOME/" "$program" || { echo "$program names a folder of this computer" >&2; exit 1; }
+done
 cp crates/keycloak-obs/data/locale/*.ini "$bundle/Contents/Resources/locale/"
-cp LICENSE THIRD-PARTY.md "$bundle/Contents/Resources/"
-cp LICENSE THIRD-PARTY.md README.md "$out/"
+cp LICENSE THIRD-PARTY-NOTICES.txt "$bundle/Contents/Resources/"
+cp LICENSE THIRD-PARTY-NOTICES.txt README.md "$out/"
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

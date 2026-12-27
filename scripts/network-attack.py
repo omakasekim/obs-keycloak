@@ -2,7 +2,7 @@
 """A neural network that tries to tell from the sound which key was pressed, with and without KeyCloak.
 
     cargo run --release -p keycloak-dsp --example attack -- --keys FOLDER --save SOUNDS
-    python3 scripts/network-attack.py SOUNDS [--folds N] [--only TEXT]
+    python3 scripts/network-attack.py SOUNDS [--folds N] [--runs N] [--only TEXT]
 
 It learns from four fifths of the presses, made with the very filter it is up against, and guesses the last fifth. It
 is told when each key was pressed. That is more than a real attacker has: a listener would have to know what was typed
@@ -80,10 +80,10 @@ def vary(x, dice):
     return x
 
 
-def attack(x, keys, fold):
+def attack(x, keys, fold, run):
     """The share of right guesses, and how often the right key is among the five best ones, in percent."""
-    dice = np.random.default_rng(0)
-    mx.random.seed(0)
+    dice = np.random.default_rng(run)
+    mx.random.seed(run)
     asked = np.arange(len(x)) * 5 // len(x) == fold
     lesson, exam = np.where(~asked)[0], np.where(asked)[0]
     x = (x - x[lesson].mean((0, 1))) / (x[lesson].std((0, 1)) + 1e-3)
@@ -117,6 +117,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args.add_argument("sounds", type=pathlib.Path)
     args.add_argument("--folds", type=int, default=1, choices=range(1, 6), help="how many fifths to guess (1)")
+    args.add_argument("--runs", type=int, default=1, help="how often to do it all again with other random numbers (1)")
     args.add_argument("--only", default="", help="only sounds with this in their name")
     args = args.parse_args()
     presses, keys = np.loadtxt(args.sounds / "presses.txt", dtype=int).T
@@ -125,8 +126,10 @@ def main():
     print(f"{'':<42}{'right':>8}{'among five':>13}")
     for path in sorted(args.sounds.glob(f"*{args.only}*.wav")):
         start, x = time.time(), pictures(read(path), presses)
-        first, five = np.mean([attack(x, keys, fold) for fold in range(args.folds)], 0)
-        print(f"{path.stem:<42}{first:>7.1f}%{five:>12.1f}%   ({time.time() - start:.0f} s)", flush=True)
+        runs = [np.mean([attack(x, keys, f, run) for f in range(args.folds)], 0) for run in range(args.runs)]
+        first, five = np.mean(runs, 0)
+        each = " / ".join(f"{run[0]:.1f}" for run in runs) + ", " if args.runs > 1 else ""
+        print(f"{path.stem:<42}{first:>7.1f}%{five:>12.1f}%   ({each}{time.time() - start:.0f} s)", flush=True)
 
 
 if __name__ == "__main__":
