@@ -35,12 +35,12 @@ jobs:
         run: |
           rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt --no-self-update
           rustup default "$RUST"
-          rustup toolchain install 1.82.0 --profile minimal --no-self-update
+          rustup toolchain install 1.86.0 --profile minimal --no-self-update
       - run: cargo fmt --all --check
       - run: scripts/check.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: The oldest compiler that is promised
-        run: cargo +1.82.0 check --workspace --locked --target-dir target/oldest
+        run: cargo +1.86.0 check --workspace --locked --target-dir target/oldest
       - name: OBS 30
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libobs0t64
       - run: cargo test --workspace --locked -- --nocapture

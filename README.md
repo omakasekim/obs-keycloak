@@ -220,7 +220,7 @@ Please read this before you rely on it.
 
 ## Build and check it yourself
 
-You need [Rust](https://rustup.rs) 1.82 or newer and what it needs itself: the Xcode Command Line Tools on macOS, the Visual
+You need [Rust](https://rustup.rs) 1.86 or newer and what it needs itself: the Xcode Command Line Tools on macOS, the Visual
 Studio Build Tools on Windows. The sources of OBS are not needed.
 
 ```sh

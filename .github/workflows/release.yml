@@ -34,7 +34,8 @@ jobs:
       - name: The package inside OBS
         run: |
           export KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")
-          export KEYCLOAK_PLUGIN="$PWD/dist/windows-x64/obs-keycloak/bin/64bit/obs-keycloak.dll|$PWD/dist/windows-x64/obs-keycloak/data"
+          plugin=$(cygpath -m "$PWD")/dist/windows-x64/obs-keycloak
+          export KEYCLOAK_PLUGIN="$plugin/bin/64bit/obs-keycloak.dll|$plugin/data"
           cargo test --locked --package keycloak-obs -- --nocapture
           dist/windows-x64/keycloak-hook.exe --version
           dist/windows-x64/keycloak-hook.exe --check

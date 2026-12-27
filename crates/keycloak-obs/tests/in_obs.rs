@@ -47,6 +47,9 @@ fn library() -> Option<PathBuf> {
 fn plugin() -> (PathBuf, PathBuf) {
     if let Ok(given) = env::var("KEYCLOAK_PLUGIN") {
         let (plugin, data) = given.split_once('|').expect("KEYCLOAK_PLUGIN is PLUGIN|FOLDER");
+        for path in [plugin, data] {
+            assert!(Path::new(path).exists(), "KEYCLOAK_PLUGIN: {path} is not there");
+        }
         return (plugin.into(), data.into());
     }
     // Tests do not get a library that only C programs can use: it is built here.
