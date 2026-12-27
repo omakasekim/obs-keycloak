@@ -72,4 +72,4 @@ jobs:
         run: echo "KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked -- --nocapture
         env:
-          KEYCLOAK_PRESS_KEYS: ${{ runner.os == 'Windows' && '1' || '' }}
+          KEYCLOAK_PRESS_KEYS: 1

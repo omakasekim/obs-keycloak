@@ -25,15 +25,17 @@ key sounds out of the microphone signal, and puts back what your voice, or the s
 
 900 real keystrokes, 36 keys with 25 presses each, recorded by a phone beside a laptop. The attacker is a neural network
 that is told when each key was pressed and has learned from 720 of these presses *with the filter on*. That is far more
-than a real listener has. It then guesses the rest. Whoever guesses blindly is right in 2.8 % of all cases.
+than a real listener has. It then guesses the rest, until it has guessed all of them, and does all of it three times.
+Whoever guesses blindly is right in 2.8 % of all cases.
 
 | How often the attacker names the right key | Without the filter | With the filter |
 |---|---:|---:|
-| You type and say nothing | **89.2 %** | **3.0 %** |
-| You type loudly while you talk | 10.3 % | 3.8 % |
-| You type softly while you talk | 3.3 % | 3.1 % |
+| You type and say nothing | **87.1 %** | **2.6 %** |
+| You type loudly while you talk | 10.6 % | 3.2 % |
+| You type softly while you talk | 3.6 % | 3.6 % |
 
-*In its default mode, Mute. One percent up or down is chance. The [other modes](#the-four-modes) let a little more through.*
+*In its default mode, Mute. One percent up or down is chance: soft keys are hidden by your voice alone. The
+[other modes](#the-four-modes) let a little more through.*
 
 Was a key pressed at all? In the silent room, a simpler attacker answers that right in 100 % of all cases without the
 filter, and in 56 % with it, where a coin gets 50 %. While you talk it is right in 56 to 66 %, so it may show *that* you type.
@@ -276,8 +278,9 @@ The tests hold the engine to what this page claims: no memory is reserved while 
 sample, two different keys become the same sound, one key never sounds the same twice when scrambled, the place of a key is
 as loud as the room, nothing of a key gets out before its gap closes, a voice without keys comes out untouched, and it is
 not lost while someone types without a pause. Inside the real OBS library they check that the sound in the stream is complete
-and in step with the picture. Every release is built by GitHub, and the very files you download were loaded into that library
-before they were published.
+and in step with the picture. On Windows and macOS they press a key and see that the helper reports it once, however long it is
+held. Every release is built by GitHub, and the very files you download were loaded into the library of OBS before they were
+published.
 
 Something does not work, or you can tell keys apart after all? Please
 [open an issue](https://github.com/omakasekim/obs-keycloak/issues).
