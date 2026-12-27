@@ -13,7 +13,10 @@ use windows_sys::Win32::{
     Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
     System::{
         LibraryLoader::GetModuleHandleW,
-        Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::{
+            GetCurrentProcess, GetCurrentThread, OpenProcess, OpenProcessToken, SetThreadPriority,
+            PROCESS_QUERY_LIMITED_INFORMATION, THREAD_PRIORITY_TIME_CRITICAL,
+        },
     },
     UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
@@ -110,6 +113,8 @@ fn hidden() -> bool {
 
 pub fn run(sender: Sender) -> Result<(), String> {
     let sender = SENDER.get_or_init(|| sender);
+    // A game must not keep the reports waiting.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
     let mut current = hook()?;
     if unsafe { SetTimer(null_mut(), 0, TURN_MS, None) } == 0 {
         return Err("Windows gives no timer".into());

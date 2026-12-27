@@ -162,6 +162,7 @@ right again.
    milliseconds and do not swell on, which is what a struck key does and an "s" or "t" mostly does not. Because the signal
    is delayed, both are in time, even though a key begins to sound some 30 ms before the system reports it. In a silent room
    the ear goes by any sound that begins, and the next quarter of a second decides: a key is loud for moments, a voice goes on.
+   If a game keeps the computer so busy that a report comes late, the ear knows since when to cover the key.
 2. **The gap.** From 50 ms before a press until it no longer rings, the signal counts as a gap, as in the restoration of an
    old record. While nobody speaks, **everything** in the gap is replaced by noise as loud as the room was just before.
 3. **While you speak**, the filter looks at each of 257 frequencies on its own. What is far louder than your keys ever are is

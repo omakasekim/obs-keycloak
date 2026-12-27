@@ -42,8 +42,9 @@ jobs:
       - name: The oldest compiler that is promised
         run: cargo +1.86.0 check --workspace --locked --target-dir target/oldest
       - name: OBS 30
-        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libobs0t64
-      - run: cargo test --workspace --locked -- --nocapture
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libobs0t64 xvfb
+      # OBS does not start without a screen here.
+      - run: xvfb-run --auto-servernum cargo test --workspace --locked -- --nocapture
         env:
           KEYCLOAK_OBS: /usr/lib/x86_64-linux-gnu/libobs.so.0
 

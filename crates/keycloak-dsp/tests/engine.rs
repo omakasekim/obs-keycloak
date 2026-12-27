@@ -180,6 +180,42 @@ fn a_voice_that_begins_with_a_key_is_back_at_once() {
     assert!(kept > 0.8, "{kept}");
 }
 
+/// A game takes the whole processor, and the program that reports the keys gets its turn too late.
+#[test]
+fn a_late_report_leaves_nothing_of_a_key_in_a_silent_room() {
+    let (mut dice, noise) = (Dice(9), 3e-4);
+    let mut x: Vec<f32> = (0..336_000).map(|_| dice.roll(-noise, noise)).collect();
+    let presses: Vec<_> = (1..13).map(|k| k * 24_000).collect();
+    for at in &presses {
+        add(&mut x, at - 1440, &key(&[(700.0, 1.0), (1800.0, 0.5)], 8.0), 0.01);
+        add(
+            &mut x,
+            *at,
+            &key(&[(230.0, 1.0), (530.0, 0.6), (900.0, 0.2)], 25.0),
+            0.1,
+        );
+        add(&mut x, at + 4320, &key(&[(600.0, 1.0), (2400.0, 0.3)], 6.0), 0.02);
+    }
+    let peak = |x: &[f32]| x.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+    for late in [0, 30, 60, 100, 150] {
+        let late = late * RATE as usize / 1000;
+        let keys: Vec<_> = presses
+            .iter()
+            .flat_map(|at| [(at + late, true), (at + 4320 + late, false)])
+            .collect();
+        // Without the detector for sharp clicks: most keys have none.
+        let p = Params {
+            source: TriggerSource::Hook,
+            ..only(Mode::Mute)
+        };
+        let out = run_reports(&mut Engine::new(RATE, 1, 1), p, &x, &keys);
+        for at in &presses {
+            let left = peak(&out[at + LATENCY - 2880..at + LATENCY + 9600]);
+            assert!(left < 5.0 * noise, "{left} at {at}, reports {late} samples late");
+        }
+    }
+}
+
 /// Many keys are more of a thump than of a click, and the finger touches them before they hit the bottom. In a silent
 /// room the ear finds these as well, and leaves a word that begins alone.
 #[test]

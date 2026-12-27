@@ -404,7 +404,6 @@ fn inside(library: &Path) {
 
         // By the hook: a key too faint for the ear, reported over the network of this computer.
         let hook = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let send = |byte: u8| assert_eq!(hook.send_to(&[byte], "127.0.0.1:47821").unwrap(), 1);
         // Neither of these is from the hook.
         hook.send_to(b"hello", "127.0.0.1:47821").unwrap();
         hook.send_to(&[77], "127.0.0.1:47821").unwrap();
@@ -413,12 +412,16 @@ fn inside(library: &Path) {
         (bench.obs.obs_source_update)(filter, settings);
         bench.play(200, faint, |_| {});
         let unseen: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
-        let put_in = bench.play(200, faint, |b| match b {
-            100 => send(1),
-            108 => send(2),
-            b if b % 50 == 0 => send(0),
-            _ => {}
+        // By the clock, as real keys are: a computer that is too busy to bring the sound on time does not matter.
+        let start = Instant::now();
+        let reports = std::thread::spawn(move || {
+            for (ms, byte) in [(0u64, 0u8), (500, 0), (1000, 1), (1080, 2), (1500, 0)] {
+                std::thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
+                assert_eq!(hook.send_to(&[byte], "127.0.0.1:47821").unwrap(), 1);
+            }
         });
+        let put_in = bench.play(200, faint, |_| {});
+        reports.join().unwrap();
         let seen: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
         let at = hit + DELAY..hit + DELAY + 480;
         let (without, with) = (peak(&unseen[at.clone()]), peak(&seen[at]));

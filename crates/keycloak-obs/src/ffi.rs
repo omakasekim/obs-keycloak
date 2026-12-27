@@ -124,3 +124,19 @@ unsafe extern "C" {
     pub fn obs_property_float_set_suffix(p: *mut Property, suffix: *const c_char);
     pub fn obs_property_set_long_description(p: *mut Property, text: *const c_char);
 }
+
+#[cfg(target_os = "macos")]
+pub const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    pub fn pthread_set_qos_class_self_np(class: u32, relative: c_int) -> c_int;
+}
+
+#[cfg(windows)]
+pub const THREAD_PRIORITY_TIME_CRITICAL: c_int = 15;
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    pub fn GetCurrentThread() -> *mut c_void;
+    pub fn SetThreadPriority(thread: *mut c_void, priority: c_int) -> c_int;
+}

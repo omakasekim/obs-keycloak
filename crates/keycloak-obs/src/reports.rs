@@ -46,7 +46,20 @@ pub fn stop() {
     }
 }
 
+/// When a key was pressed is measured by when its report arrives: a game must not keep this thread waiting.
+fn hurry() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        ffi::pthread_set_qos_class_self_np(ffi::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+    #[cfg(windows)]
+    unsafe {
+        ffi::SetThreadPriority(ffi::GetCurrentThread(), ffi::THREAD_PRIORITY_TIME_CRITICAL);
+    }
+}
+
 fn listen() {
+    hurry();
     let mut warned = false;
     while !STOP.load(Relaxed) {
         let socket = UdpSocket::bind(ADDRESS).and_then(|socket| {

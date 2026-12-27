@@ -27,6 +27,11 @@ unsafe extern "C" {
     fn CGEventTapIsEnabled(tap: CFMachPortRef) -> bool;
 }
 
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+}
+const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn IsSecureEventInputEnabled() -> u8;
@@ -73,6 +78,8 @@ pub fn run(sender: Sender) -> Result<(), String> {
         .create_runloop_source(0)
         .map_err(|()| "macOS gives no place to listen")?;
     CFRunLoop::get_current().add_source(&source, unsafe { kCFRunLoopCommonModes });
+    // A game must not keep the reports waiting.
+    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
     tap.enable();
     running();
     let (mut allowed, mut said, mut turns) = (true, None, 0u32);
