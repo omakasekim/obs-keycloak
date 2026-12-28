@@ -1,8 +1,9 @@
 //! The plugin inside the real libobs, without a window: loaded, used and unloaded the way OBS does it.
 //!
-//! Needs an installed OBS Studio. Where there is none, the test says so and checks nothing. Two variables change
-//! that: `KEYCLOAK_OBS` names the library of OBS, which then has to be there, and `KEYCLOAK_PLUGIN` a finished
-//! plugin with its folder of texts, separated by a "|", to be tested instead of a fresh build.
+//! Needs an installed OBS Studio. Where there is none, the test says so and checks nothing. Three variables change
+//! that: `KEYCLOAK_OBS` names the library of OBS, which then has to be there, `KEYCLOAK_PLUGIN` a finished plugin
+//! with its folder of texts, separated by a "|", to be tested instead of a fresh build, and with `KEYCLOAK_MIX=1`
+//! what goes into the stream has to be tested too, for which OBS needs something to draw with.
 
 #[allow(dead_code)]
 #[path = "../src/ffi.rs"]
@@ -97,6 +98,10 @@ fn the_plugin_works_in_obs() {
             .expect("OBS.app");
         child.env("DYLD_LIBRARY_PATH", place);
     }
+    if cfg!(windows) {
+        // OBS looks for its own files from there.
+        child.current_dir(library.parent().unwrap());
+    }
     let output = child.output().unwrap();
     let said = format!(
         "{}{}",
@@ -146,7 +151,8 @@ struct VideoInfo {
 }
 
 const SMALL_PICTURE: VideoInfo = VideoInfo {
-    graphics: c"libobs-opengl.dylib".as_ptr(),
+    // Its path is added below.
+    graphics: null(),
     frames: [30, 1],
     base: [320, 180],
     output: [320, 180],
@@ -327,19 +333,19 @@ fn peak(x: &[f32]) -> f32 {
     x.iter().fold(0.0, |p, x| p.max(x.abs()))
 }
 
-fn inside(library: &Path) {
+fn inside(library_path: &Path) {
     #[cfg(unix)]
     let library: Library = {
         use libloading::os::unix;
         // As in OBS, where the plugin finds these functions in the program itself.
-        unsafe { unix::Library::open(Some(library), unix::RTLD_NOW | unix::RTLD_GLOBAL) }
+        unsafe { unix::Library::open(Some(library_path), unix::RTLD_NOW | unix::RTLD_GLOBAL) }
             .unwrap()
             .into()
     };
     #[cfg(windows)]
     let library: Library = {
         use libloading::os::windows;
-        unsafe { windows::Library::load_with_flags(library, windows::LOAD_WITH_ALTERED_SEARCH_PATH) }
+        unsafe { windows::Library::load_with_flags(library_path, windows::LOAD_WITH_ALTERED_SEARCH_PATH) }
             .unwrap()
             .into()
     };
@@ -353,9 +359,37 @@ fn inside(library: &Path) {
             null_mut()
         ));
         assert!((obs.obs_reset_audio2)(&buffering(false)));
-        // Without a picture, OBS mixes no sound. Elsewhere it needs more than this test can give it.
-        let mut picture = SMALL_PICTURE;
-        let mixes = cfg!(target_os = "macos") && (obs.obs_reset_video)(&mut picture) == 0;
+        // Without a picture, OBS mixes no sound. On Linux it needs more than this test can give it.
+        let graphics = match env::consts::OS {
+            "macos" => Some("libobs-opengl.dylib".into()),
+            // Windows looks for it beside this test, and OBS beside itself.
+            "windows" => library_path
+                .with_file_name("libobs-d3d11.dll")
+                .to_str()
+                .map(String::from),
+            _ => None,
+        };
+        let mixes = graphics.is_some_and(|graphics| {
+            let graphics = c(&graphics);
+            let mut picture = VideoInfo {
+                graphics: graphics.as_ptr(),
+                ..SMALL_PICTURE
+            };
+            let answer = (obs.obs_reset_video)(&mut picture);
+            println!(
+                "OBS draws: {}",
+                if answer == 0 {
+                    "yes".into()
+                } else {
+                    format!("no ({answer})")
+                }
+            );
+            answer == 0
+        });
+        assert!(
+            mixes || env::var("KEYCLOAK_MIX").as_deref() != Ok("1"),
+            "OBS mixes no sound here"
+        );
         let version = (obs.obs_get_version)();
         println!(
             "OBS {}.{}.{}",

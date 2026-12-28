@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/keycloak-dsp", "crates/keycloak-obs", "crates/keycloak-hook"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.86"
 license = "LicenseRef-MITNC-1.0" # LICENSE: MIT + No Claude

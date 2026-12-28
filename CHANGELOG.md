@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.0 (2026-12-28)
+
+- **A package for Windows on ARM**, for the ARM version of OBS Studio (31.1 and later). For Intel and AMD there is the same one
+  as before.
+- Before it is published, each package for Windows is now tried in the whole of OBS, on a computer with its own kind of
+  processor: OBS records with it, and the keys have to be gone from the recording. What goes into the stream is tested on
+  Windows as well.
+
 ## 0.1.0 (2026-12-28)
 
 The first release.

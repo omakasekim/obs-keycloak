@@ -57,6 +57,7 @@ jobs:
       matrix:
         include:
           - { name: Windows, runner: windows-2025 }
+          - { name: Windows on ARM, runner: windows-11-arm }
           - { name: macOS on Apple silicon, runner: macos-15 }
           - { name: macOS on Intel, runner: macos-15-intel }
     steps:
@@ -73,3 +74,4 @@ jobs:
       - run: cargo test --workspace --locked -- --nocapture
         env:
           KEYCLOAK_PRESS_KEYS: 1
+          KEYCLOAK_MIX: 1

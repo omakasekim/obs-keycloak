@@ -1,6 +1,7 @@
 # KeyCloak
 
-**An audio filter for OBS Studio that keeps listeners from hearing which keys you press.** For Windows and macOS.
+**An audio filter for OBS Studio that keeps listeners from hearing which keys you press.** For Windows (x64 and ARM) and
+macOS (Apple silicon and Intel).
 
 ![Two spectrograms of the same four seconds, one above the other. Above, without the filter: seven keystrokes, each a bright burst. Below, with it: only the even noise of the room.](docs/typing.png)
 
@@ -56,9 +57,14 @@ You need OBS Studio 30 or newer. Get the package for your system from the
 [latest release](https://github.com/omakasekim/obs-keycloak/releases/latest). It holds two things: the filter, which OBS
 loads, and `keycloak-hook`, a small helper that tells the filter when a key moves.
 
-### Windows (64-bit)
+### Windows (Intel, AMD and ARM, 64-bit)
 
-1. Unpack `obs-keycloak-…-windows-x64.zip`.
+1. Unpack the package that fits **your OBS**:
+   - `obs-keycloak-…-windows-x64.zip` for the usual OBS, the one with an installer. If you use that one on a computer with an
+     ARM processor, this is still the right package.
+   - `obs-keycloak-…-windows-arm64.zip` for the ARM version of OBS, `OBS-Studio-…-Windows-arm64.zip`, which exists since OBS 31.1.
+
+   OBS cannot load a filter made for the other kind. If *KeyCloak* is missing from the list of filters, it was the wrong one.
 2. Copy the folder `obs-keycloak` into `C:\ProgramData\obs-studio\plugins`. Windows hides `ProgramData`: paste the path
    into the address bar of the Explorer, and create `plugins` if it is not there.
 3. Restart OBS.
@@ -250,6 +256,8 @@ scripts/package-macos.sh --install        # macOS
 cargo test --workspace                    # with OBS installed on a Mac, this also runs the plugin inside the real libobs
 ```
 
+On Windows the script builds for the processor of your computer. `-Arch x64` or `-Arch arm64` asks for the other one.
+
 Hear what it does to a recording of your own, without OBS. There is no helper in a recording, so this is by ear alone, and
 OBS with the helper does better:
 
@@ -280,10 +288,12 @@ as loud as the room, nothing of a key gets out before its gap closes, a voice wi
 not lost while someone types without a pause. Inside the real OBS library they check that the sound in the stream is complete
 and in step with the picture. On Windows and macOS they press a key and see that the helper reports it once, however long it is
 held. Every release is built by GitHub, and the very files you download were loaded into the library of OBS before they were
-published.
+published, on each kind of processor. On Windows, x64 and ARM, the whole of OBS has made a recording with them: the keys are in
+it without the filter, and gone with it.
 
 Something does not work, or you can tell keys apart after all? Please
-[open an issue](https://github.com/omakasekim/obs-keycloak/issues).
+[open an issue](https://github.com/omakasekim/obs-keycloak/issues). If others should not read it yet, for example because it
+puts people at risk, [report it privately](https://github.com/omakasekim/obs-keycloak/security/advisories/new).
 
 ## License
 

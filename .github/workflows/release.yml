@@ -18,8 +18,16 @@ defaults:
     shell: bash
 
 jobs:
+  # Each package is built and tested on a computer with its own kind of processor.
   windows:
-    runs-on: windows-2025
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, target: x86_64-pc-windows-msvc, runner: windows-2025 }
+          - { arch: arm64, target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,21 +35,32 @@ jobs:
           persist-credentials: false
       - name: Rust
         run: |
-          rustup toolchain install "$RUST" --profile minimal --target x86_64-pc-windows-msvc --no-self-update
+          rustup toolchain install "$RUST" --profile minimal --target ${{ matrix.target }} --no-self-update
           rustup default "$RUST"
-      - run: ./scripts/package-windows.ps1
+      - run: ./scripts/package-windows.ps1 -Arch ${{ matrix.arch }}
         shell: pwsh
       - name: The package inside OBS
         run: |
           export KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")
-          plugin=$(cygpath -m "$PWD")/dist/windows-x64/obs-keycloak
+          plugin=$(cygpath -m "$PWD")/dist/windows-${{ matrix.arch }}/obs-keycloak
           export KEYCLOAK_PLUGIN="$plugin/bin/64bit/obs-keycloak.dll|$plugin/data"
           cargo test --locked --package keycloak-obs -- --nocapture
-          dist/windows-x64/keycloak-hook.exe --version
-          dist/windows-x64/keycloak-hook.exe --check
+          dist/windows-${{ matrix.arch }}/keycloak-hook.exe --version
+          dist/windows-${{ matrix.arch }}/keycloak-hook.exe --check
+        env:
+          KEYCLOAK_MIX: 1
+      - name: The package in the whole of OBS, with a recording
+        run: python scripts/windows-recording.py "$RUNNER_TEMP/obs/obs" dist/windows-${{ matrix.arch }}/obs-keycloak
+      - name: What was on the screen
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-${{ matrix.arch }}
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: dist/*.zip
           if-no-files-found: error
 
@@ -108,12 +127,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
+          pattern: "{windows-x64,windows-arm64,macos}"
           merge-multiple: true
       - name: The tag fits the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test "$GITHUB_REF_NAME" = "v$version"
-          ls dist/obs-keycloak-"$version"-{windows-x64,macos-universal}.zip
+          ls dist/obs-keycloak-"$version"-{windows-x64,windows-arm64,macos-universal}.zip
           sed -n "/^## $version /,/^## /p" CHANGELOG.md | sed '1d;/^## /d' > notes.md
           test -s notes.md
           (cd dist && sha256sum ./*.zip | sed 's,\./,,' > SHA256SUMS && cat SHA256SUMS)
