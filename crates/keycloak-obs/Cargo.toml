@@ -4,7 +4,7 @@ description = "KeyCloak as an audio filter for OBS Studio"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [lints]
@@ -19,6 +19,14 @@ doctest = false
 
 [dependencies]
 keycloak-dsp = { path = "../keycloak-dsp" }
+keycloak-ipc = { path = "../keycloak-ipc" }
 
 [dev-dependencies]
 libloading = "0.8"
+
+# The test presses a key that no keyboard has, where that is wanted.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+core-graphics = "0.25"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse"] }
