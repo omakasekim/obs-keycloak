@@ -1089,7 +1089,11 @@ fn inside(library_path: &Path) {
                     for (hit, pressed) in hits.iter().zip(&mut pressed) {
                         let ms = (hit / BLOCK * 10) as u64;
                         for (ms, down) in [(ms, true), (ms + 80, false)] {
-                            thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
+                            // In short steps: macOS lets a long sleep take up to a tenth of a second longer.
+                            let due = Duration::from_millis(ms);
+                            while let Some(left) = due.checked_sub(start.elapsed()).filter(|d| !d.is_zero()) {
+                                thread::sleep(left.min(Duration::from_millis(5)));
+                            }
                             if down {
                                 *pressed = audio_clock_ns();
                             }
