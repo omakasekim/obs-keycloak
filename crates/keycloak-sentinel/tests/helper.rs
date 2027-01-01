@@ -627,7 +627,7 @@ mod password {
         UI::{
             Input::KeyboardAndMouse::{
                 keybd_event, mouse_event, GetFocus, SetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN,
-                MOUSEEVENTF_LEFTUP, VK_MENU,
+                MOUSEEVENTF_LEFTUP, VK_ESCAPE, VK_MENU,
             },
             WindowsAndMessaging::{
                 BringWindowToTop, CreateWindowExW, DestroyWindow, DispatchMessageW, GetClassNameW,
@@ -674,11 +674,14 @@ mod password {
     }
 
     /// Windows gives the keyboard to the window of a program only if the program that has it agrees, or if a key was
-    /// pressed just now. So the Alt key is pressed and let go, which does nothing by itself. Where that is not enough,
-    /// this thread shares its input with the one whose window has the keyboard, and then it may hand it on.
+    /// pressed just now. So Escape and the Alt key are pressed and let go, which do nothing by themselves. Where that is
+    /// not enough, this thread shares its input with the one whose window has the keyboard, and then it may hand it on.
     fn to_front(window: HWND) -> bool {
         unsafe {
             if GetForegroundWindow() != window {
+                // While the Start menu is open, no window gets the keyboard.
+                keybd_event(VK_ESCAPE as u8, 0, 0, 0);
+                keybd_event(VK_ESCAPE as u8, 0, KEYEVENTF_KEYUP, 0);
                 keybd_event(VK_MENU as u8, 0, 0, 0);
                 SetForegroundWindow(window);
                 keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
@@ -769,7 +772,7 @@ mod password {
         if ready {
             // The window has the keyboard once Windows has given it: only then can a field have it.
             // Something of Windows itself may have it for some seconds after the start.
-            ready = (0..500).any(|_| {
+            ready = (0..250).any(|_| {
                 thread::sleep(Duration::from_millis(20));
                 to_front(window)
             });

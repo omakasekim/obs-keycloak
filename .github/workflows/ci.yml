@@ -123,7 +123,8 @@ jobs:
               [void][Front.Window]::GetWindowThreadProcessId($window, [ref]$process)
               $name = if ($process) { (Get-Process -Id $process).ProcessName } else { 'nobody' }
               Write-Output "in front: '$title' of $name"
-              if ("$title" -ne 'Microsoft account') { break }
+              # What comes to the front after it is the Start menu or its search, which keep the keyboard as well.
+              if ("$title" -notin 'Microsoft account', 'Search', 'Start') { break }
               Stop-Process -Force -Id $process
               Start-Sleep 2
           }
