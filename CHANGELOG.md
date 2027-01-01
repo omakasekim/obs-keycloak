@@ -1,5 +1,17 @@
 # Changes
 
+## 1.0.1 (2027-01-02)
+
+- Linux: the password shield now covers a GTK 4 window that opens with the keyboard in its password field, a field that had the keyboard before the helper started, and a program that is too busy to answer at first.
+- Linux: when a program ends or hangs while its password field has the keyboard, the shield goes off after one to two seconds. Before, it could stay on until another program reported a field, and the microphone cut out while you typed.
+- Linux: `keycloak-sentinel --status` says when accessibility is switched off on the desktop. Qt programs then report no password fields. The manuals explain how to switch it on.
+- A helper that runs but sees no keys no longer makes the filter miss keys that it hears. This happens when you type on another computer beside the microphone. During speech it left more of such keys than having no helper at all.
+- The synthesized clicks of the password shield keep one loudness while they cover a field. Before, they followed the loudness of the keys being pressed.
+- Windows: the helper now says ten times a second that it is there. Before, the steps of the Windows clock could make it skip every other turn.
+- The manuals explain how to give Discord, Zoom and other apps the filtered sound.
+- Added **Hide keys better while I talk**, off at first. It takes more of each key out of speech and costs some clarity of the voice. All other settings sound as before.
+- The changes to password fields are for Linux only. All of this was run on Linux with OBS 30. On macOS and Windows it was run only by the automatic checks of this release, not by hand.
+
 ## 1.0.0 (2027-01-01)
 
 - Added Linux packages for x86_64 and aarch64, Windows setup and portable installation, and a universal macOS package. The macOS and Linux install script checks downloaded archives against the release checksums.
