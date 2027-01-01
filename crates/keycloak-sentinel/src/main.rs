@@ -146,7 +146,9 @@ fn run(options: Options) -> Result<(), String> {
         } else {
             Duration::from_millis(HEARTBEAT_MS)
         };
-        if os::wait(&stop, most, &watcher, &focus) {
+        // A clock that counts in steps, as that of Windows, would otherwise let a word wait for another whole turn.
+        let next_word = Duration::from_millis(beat_at.saturating_sub(current_time_ms()).max(1));
+        if os::wait(&stop, most.min(next_word), &watcher, &focus) {
             break;
         }
     }
