@@ -1083,9 +1083,11 @@ fn inside(library_path: &Path) {
                 bench.take();
                 let mut cursor = helper.segment().keys.end();
                 let start = Instant::now();
-                // When each key really went down, on the clock of the sound.
+                // Between which two moments each key went down, on the clock of the sound.
                 let keys = thread::spawn(move || {
-                    let mut pressed = [0u64; 7];
+                    // The first call takes longest: here it lets go of a key that is not down.
+                    assert!(press::key(false), "no key could be moved");
+                    let mut pressed = [(0u64, 0u64); 7];
                     for (hit, pressed) in hits.iter().zip(&mut pressed) {
                         let ms = (hit / BLOCK * 10) as u64;
                         for (ms, down) in [(ms, true), (ms + 80, false)] {
@@ -1094,10 +1096,11 @@ fn inside(library_path: &Path) {
                             while let Some(left) = due.checked_sub(start.elapsed()).filter(|d| !d.is_zero()) {
                                 thread::sleep(left.min(Duration::from_millis(5)));
                             }
-                            if down {
-                                *pressed = audio_clock_ns();
-                            }
+                            let before = audio_clock_ns();
                             assert!(press::key(down), "no key could be pressed");
+                            if down {
+                                *pressed = (before, audio_clock_ns());
+                            }
                         }
                     }
                     pressed
@@ -1110,22 +1113,24 @@ fn inside(library_path: &Path) {
                 let with = left_of(hits, &heard);
                 let sounded = hits.map(|hit| bench.first + (hit / BLOCK) as u64 * 10_000_000);
                 let apart = |a: u64, b: u64| (a as i64 - b as i64) / 1_000_000;
-                let late: [i64; 7] = std::array::from_fn(|k| apart(pressed[k], sounded[k]));
+                let late: [(i64, i64); 7] = std::array::from_fn(|k| {
+                    (apart(pressed[k].0, sounded[k]), apart(pressed[k].1, sounded[k]))
+                });
                 let downs: Vec<u64> = reports.iter().filter(|r| r.1).map(|r| r.0).collect();
-                let told: Vec<i64> = downs.iter().zip(pressed).map(|(a, b)| apart(*a, b)).collect();
-                println!("faint keys with real ones: {with:.5?} is left. They went down {late:?} ms after their sound,");
-                println!("and the helper reported them as {told:?} ms after that");
+                let told: Vec<i64> = downs.iter().zip(sounded).map(|(a, b)| apart(*a, b)).collect();
+                println!("faint keys with real ones: {with:.5?} is left. Each went down between these times after its sound,");
+                println!("in ms: {late:?}, and the helper reported them as {told:?} ms after it");
                 assert!(downs.len() >= 7, "keys were not reported: {reports:?}");
-                // A busy computer may press a key long after its sound, and then there is nothing to cover. Every key that
-                // came in time has to be covered.
+                // The cover begins 50 ms before the key. A busy computer may press it later than that after its sound, and
+                // then there is nothing to cover. Every key that came in time has to be covered.
                 for (k, late) in late
                     .iter()
                     .enumerate()
-                    .filter(|(_, late)| (-30..=15).contains(*late))
+                    .filter(|(_, (from, to))| *from >= -30 && *to <= 35)
                 {
                     assert!(
                         with[k] < without[k] / 4.0,
-                        "key {k} went down {late} ms after its sound and was not covered"
+                        "key {k} went down {late:?} ms after its sound and was not covered"
                     );
                     judged += 1;
                 }
