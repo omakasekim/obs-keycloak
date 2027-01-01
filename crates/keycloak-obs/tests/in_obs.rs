@@ -2,10 +2,11 @@
 //! helper that this test plays itself, so that every word of it is known, and then with the real one, which the plugin
 //! starts by itself.
 //!
-//! Needs an installed OBS Studio. Where there is none, the test says so and checks nothing. Four variables change
+//! Needs an installed OBS Studio. Where there is none, the test says so and checks nothing. Five variables change
 //! that: `KEYCLOAK_OBS` names the library of OBS, which then has to be there, `KEYCLOAK_PLUGIN` a finished plugin
 //! with its folder of texts, separated by a "|", to be tested instead of a fresh build, with `KEYCLOAK_MIX=1`
-//! what goes into the stream has to be tested too, for which OBS needs something to draw with, and with
+//! what goes into the stream has to be tested too, for which OBS needs something to draw with, with
+//! `KEYCLOAK_NO_PICTURE=1` OBS is not even asked to draw (on Wine, the asking alone ends the program), and with
 //! `KEYCLOAK_PRESS_KEYS=1` a key is pressed for real, for whoever sits at this computer.
 
 #[allow(dead_code)]
@@ -608,6 +609,7 @@ fn inside(library_path: &Path) {
         assert!((obs.obs_reset_audio2)(&buffering(false)));
         // Without a picture, OBS mixes no sound.
         let graphics = match env::consts::OS {
+            _ if env::var("KEYCLOAK_NO_PICTURE").as_deref() == Ok("1") => None,
             "macos" => Some("libobs-opengl.dylib".into()),
             // Windows looks for it beside this test, and OBS beside itself.
             "windows" => library_path
