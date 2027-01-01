@@ -363,6 +363,17 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/obs-keycloak-*
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "KeyCloak ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/obs-keycloak-* dist/SHA256SUMS.txt
+      # A tag that was made on the website of GitHub has a page already, a pre-release without packages. It gets them, and
+      # only then is it the latest release. A page that has packages stays as it is.
+      - name: The page of the release
+        run: |
+          title="KeyCloak ${GITHUB_REF_NAME#v}"
+          if files=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length'); then
+              test "$files" = 0
+              gh release upload "$GITHUB_REF_NAME" dist/obs-keycloak-* dist/SHA256SUMS.txt
+              gh release edit "$GITHUB_REF_NAME" --verify-tag --title "$title" --notes-file notes.md --prerelease=false --latest
+          else
+              gh release create "$GITHUB_REF_NAME" --verify-tag --title "$title" --notes-file notes.md dist/obs-keycloak-* dist/SHA256SUMS.txt
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
