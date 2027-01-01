@@ -1,0 +1,13 @@
+# Shell scripts run on Linux and macOS, whoever checks them out. The files for Windows keep the line ends of Windows.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.rs text eol=lf
+*.ini text eol=lf
+*.service text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+*.png binary
+# Never touched, on any system: its text is the licence as it was given.
+LICENSE -text

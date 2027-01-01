@@ -1,0 +1,18 @@
+# Starts the helper of KeyCloak when you log in to the desktop. Nobody needs this: the filter in OBS starts the
+# helper by itself and lets it end with OBS. It is for those who want it to run all the time, or whose OBS is kept
+# from starting programs. Installed by: install.sh --service
+[Unit]
+Description=KeyCloak helper for OBS Studio: says when a password is typed and when a key moves, never which key
+Documentation=https://github.com/omakasekim/obs-keycloak
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/keycloak-sentinel
+Restart=on-failure
+RestartSec=5
+# It needs no rights beyond those of the user who is logged in, and never asks for more.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
