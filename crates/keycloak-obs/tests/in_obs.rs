@@ -932,9 +932,18 @@ fn inside(library_path: &Path) {
         // The helper hangs while a password field has the keyboard: half a second later the microphone is back.
         let mut checked = false;
         for _ in 0..3 {
+            // How old its last word was when it hung: on a busy computer it may have missed some before.
+            let mut age = 0;
             bench.play(200, tone, |block, _| match block {
                 30 => pretended.say(ShieldMode::HardMute),
-                60 => pretended.speak(false),
+                60 => {
+                    pretended.speak(false);
+                    age = pretended
+                        .memory
+                        .segment()
+                        .shield
+                        .heartbeat_age_ms(current_time_ms());
+                }
                 _ => {}
             });
             pretended.say(ShieldMode::Normal);
@@ -945,12 +954,15 @@ fn inside(library_path: &Path) {
             let levels = bench.levels();
             println!("a helper that hangs after 0.6 s: {}", levels.silence());
             // The half second is told by the clock, and the sound of this test by its number.
-            if bench.latest < Duration::from_millis(30) {
+            if bench.latest < Duration::from_millis(30) && age <= 30 {
                 assert!(levels.sounds(0, 160) && levels.silent(190, 1040) && levels.sounds(1160, 1740));
                 checked = true;
                 break;
             }
-            println!("this computer is too busy: {:?} late", bench.latest);
+            println!(
+                "this computer is too busy: {:?} late, the last word {age} ms old",
+                bench.latest
+            );
             bench.play(30, tone, |_, _| {});
             bench.take();
         }
