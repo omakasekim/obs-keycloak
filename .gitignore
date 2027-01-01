@@ -1,5 +1,13 @@
 /target
 /dist
+/dist-stage
 /.scratch
+/.venv
+/eval/.venv
+/eval/hf_cache/
+/eval/results/*.png
+/eval/baseline/target
+__pycache__/
 .DS_Store
+Thumbs.db
 *.wav
