@@ -413,7 +413,8 @@ fn it_takes_next_to_nothing_of_the_computer() {
     let seconds = env::var("KEYCLOAK_MEASURE_SECONDS")
         .ok()
         .and_then(|s| s.parse().ok());
-    let watched = Duration::from_secs(seconds.unwrap_or(6));
+    // Windows counts what a program takes in steps of 16 ms, so it has to be long enough for one busy moment not to matter.
+    let watched = Duration::from_secs(seconds.unwrap_or(15));
     // First with nobody listening, as when OBS is closed, then with a filter that listens, as during a stream. Nobody
     // types, or so this test hopes: it cannot keep anybody from it.
     for listened in [false, true] {
@@ -621,16 +622,20 @@ mod password {
         time::Duration,
     };
     use windows_sys::Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, POINT, RECT},
         System::Threading::{AttachThreadInput, GetCurrentThreadId},
         UI::{
-            Input::KeyboardAndMouse::{keybd_event, GetFocus, SetFocus, KEYEVENTF_KEYUP, VK_MENU},
+            Input::KeyboardAndMouse::{
+                keybd_event, mouse_event, GetFocus, SetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN,
+                MOUSEEVENTF_LEFTUP, VK_MENU,
+            },
             WindowsAndMessaging::{
                 BringWindowToTop, CreateWindowExW, DestroyWindow, DispatchMessageW, GetClassNameW,
-                GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, MsgWaitForMultipleObjectsEx,
-                PeekMessageW, SetForegroundWindow, TranslateMessage, ES_AUTOHSCROLL, ES_PASSWORD, MSG,
-                MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_TOPMOST,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
+                GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+                MsgWaitForMultipleObjectsEx, PeekMessageW, SetCursorPos, SetForegroundWindow,
+                TranslateMessage, ES_AUTOHSCROLL, ES_PASSWORD, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
+                QS_ALLINPUT, WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+                WS_VISIBLE,
             },
         },
     };
@@ -685,6 +690,18 @@ mod password {
                     BringWindowToTop(window);
                     SetForegroundWindow(window);
                     AttachThreadInput(here, there, 0);
+                }
+            }
+            // What a person does in the end: a click on the title of the window, which is above all others.
+            if GetForegroundWindow() != window {
+                let (mut place, mut mouse) = (std::mem::zeroed::<RECT>(), std::mem::zeroed::<POINT>());
+                if GetWindowRect(window, &mut place) != 0 && GetCursorPos(&mut mouse) != 0 {
+                    SetCursorPos((place.left + place.right) / 2, place.top + 15);
+                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    thread::sleep(Duration::from_millis(20));
+                    answer_windows();
+                    SetCursorPos(mouse.x, mouse.y);
                 }
             }
         }
@@ -1037,17 +1054,7 @@ fn a_key_is_reported_once_with_its_time_however_long_it_is_held() {
     println!("keys were reported as {reports:?}, {late:?} ms after they were pressed");
     assert_eq!(reports, [true, false, true, false, true, false, true, false]);
     // The time is the time of the key, not the time at which the helper happened to look.
-    let known = late.iter().filter(|ms| (-5..=60).contains(*ms)).count();
-    if cfg!(target_os = "macos") {
-        // Where macOS does not say when, the helper takes the moment it looked before, a tenth of a second ago at most:
-        // early is the safe side. That happens when the computer is busy, and must not be the rule.
-        assert!(
-            known >= 6 && late.iter().all(|ms| (-105..=60).contains(ms)),
-            "{late:?}"
-        );
-    } else {
-        assert_eq!(known, late.len(), "{late:?}");
-    }
+    assert!(late.iter().all(|ms| (-5..=60).contains(ms)), "{late:?}");
     assert!(memory.segment().shield.is_typing_recent(current_time_ms(), 2000));
     stop();
     let (said, content) = helper.said();

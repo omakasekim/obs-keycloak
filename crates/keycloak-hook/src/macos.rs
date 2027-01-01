@@ -110,7 +110,9 @@ impl Watcher {
 
     /// When the one event of `kind` since the last look happened. The system says how long ago that was; if that
     /// cannot be, it was at some moment since the last look, and then it counts as the earliest one.
-    fn time_of(kind: usize, now: u64, earliest: u64) -> u64 {
+    fn time_of(kind: usize, earliest: u64) -> u64 {
+        // By the clock of this moment: since the look began, asking for the keys that are down may have taken a while.
+        let now = audio_clock_ns();
         let ago = unsafe { CGEventSourceSecondsSinceLastEventType(KEYBOARDS, KINDS[kind]) };
         if !(0.0..10.0).contains(&ago) {
             return earliest;
@@ -142,7 +144,7 @@ impl Watcher {
             // Of several at once, only the time of the last one could be asked for.
             let at = [0, 1, 2].map(|kind| {
                 if more[kind] == 1 {
-                    Self::time_of(kind, now, earliest)
+                    Self::time_of(kind, earliest)
                 } else {
                     earliest
                 }
@@ -256,7 +258,7 @@ mod tests {
         let before = counters();
         let down = super::held();
         assert!(down.keys + down.modifiers <= 128);
-        let _ = Watcher::time_of(0, audio_clock_ns(), audio_clock_ns());
+        let _ = Watcher::time_of(0, audio_clock_ns());
         assert!(counters()
             .iter()
             .zip(before)
