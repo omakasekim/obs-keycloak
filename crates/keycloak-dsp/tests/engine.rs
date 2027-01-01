@@ -427,6 +427,57 @@ fn in_a_silent_room_keys_that_the_helper_does_not_see_are_covered_too() {
     }
 }
 
+/// The helper runs, but the keys never reach it: they are typed on another computer, or the system hides them without
+/// saying so. Then it must not vouch for a key being a "t" or a "k", and the filter has to do as well as by ear alone.
+#[test]
+fn a_helper_that_sees_no_keys_does_not_make_the_ear_deaf() {
+    let mut dice = Dice(11);
+    let (from, long) = (480_000, 1_440_000);
+    let mut voice: Vec<f32> = (0..long).map(|_| dice.roll(-3e-4, 3e-4)).collect();
+    add(&mut voice, from, &speech(long - from, 5), 0.25);
+    let presses: Vec<_> = (1..20)
+        .map(|k| k * 24_000)
+        .chain((from + 9600..long - 24_000).step_by(14_400))
+        .collect();
+    let mut typed = voice.clone();
+    for at in &presses {
+        let parts = [(dice.roll(400.0, 1500.0), 1.0), (dice.roll(2000.0, 6000.0), 0.7)];
+        add(&mut typed, *at, &key(&parts, 10.0), 2.0);
+    }
+    // How much louder than the voice alone it is where the keys are, in dB. `reports` are keys that the helper saw.
+    let left = |p: Params, alive: bool, reports: &[usize]| {
+        let (shared, bus) = (SharedParams::new(p), TriggerBus::new());
+        bus.set_alive(alive);
+        let (mut engine, mut out) = (Engine::new(RATE, 1, 1), typed.clone());
+        let ns = |sample: usize| 1_000_000_000 + sample as u64 * 1_000_000_000 / u64::from(RATE);
+        for (b, block) in out.chunks_mut(480).enumerate() {
+            let here = b * 480..b * 480 + 480;
+            reports
+                .iter()
+                .filter(|at| here.contains(at))
+                .for_each(|at| bus.push(ns(*at), true));
+            engine.process_block(&mut [block], &shared, &bus, ns(b * 480));
+        }
+        let rest = |at: &usize| {
+            let (out, voice) = (&out[at + LATENCY..at + LATENCY + 960], &voice[*at..at + 960]);
+            out.iter().zip(voice).map(|(o, v)| (o - v) * (o - v)).sum::<f32>()
+        };
+        10.0 * presses[19..].iter().map(rest).sum::<f32>().log10()
+    };
+    let p = only(Mode::Mute);
+    let by_ear = left(p, false, &[]);
+    let blind = left(p.with_helper(), true, &[]);
+    // It saw the first five keys, and then none any more.
+    let blinded = left(p.with_helper(), true, &presses[..5]);
+    let seeing = left(p.with_helper(), true, &presses);
+    println!("left of the keys: {by_ear:.1} dB by ear, {blind:.1} dB with a blind helper, {blinded:.1} dB with one");
+    println!("that went blind, {seeing:.1} dB with one that sees them");
+    assert!(blind < by_ear + 0.5, "{blind} dB, by ear {by_ear}");
+    // A few get through before it counts as blind.
+    assert!(blinded < by_ear + 2.0, "{blinded} dB, by ear {by_ear}");
+    assert!(seeing < by_ear + 0.5, "{seeing} dB, by ear {by_ear}");
+}
+
 #[test]
 fn a_key_on_its_way_stays_covered_when_the_filter_is_bypassed() {
     let (mut dice, noise) = (Dice(5), 3e-4);

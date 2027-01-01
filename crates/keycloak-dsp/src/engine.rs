@@ -78,6 +78,10 @@ pub struct Engine {
     params: Params,
     /// Whether key presses are reported at present.
     alive: bool,
+    /// Whether a key was ever reported, and how many were heard since the last report that it should have told of. A
+    /// helper that runs but sees no keys must not vouch for a sound being no key.
+    reports: bool,
+    missed: u32,
     /// Number of the next input sample.
     now: i64,
     quiet_frames: usize,
@@ -104,6 +108,10 @@ pub struct Engine {
     /// Whether the helper is there at all.
     helper: bool,
 }
+
+/// After so many keys in a silent room that were heard and not reported, the helper counts as blind until it reports
+/// one again.
+const MISSED: u32 = 3;
 
 const LONG_AGO: i64 = i64::MIN / 4;
 
@@ -133,6 +141,8 @@ impl Engine {
             rng: Rng::new(seed),
             params,
             alive: false,
+            reports: false,
+            missed: 0,
             now: 0,
             quiet_frames: 0,
             cursor: None,
@@ -234,8 +244,7 @@ impl Engine {
         time_ns: u64,
     ) {
         self.take(shared.load());
-        let sees = self.helper && bus.alive();
-        self.alive = sees && self.params.source != TriggerSource::Audio;
+        let sees = self.helper && bus.alive() && self.missed < MISSED;
         let frames = planes.iter().map(|p| p.len()).min().unwrap_or(0);
         // Whoever does not see the keys, or cannot cover one from its beginning, covers all of the time a password
         // field has the keyboard.
@@ -245,6 +254,8 @@ impl Engine {
             .block(self.now, frames, out, &self.params, whole, &mut self.rng);
         let previous = self.cursor;
         self.read_bus(bus, time_ns, frames);
+        // Only what reports keys can say that a sound was none.
+        self.alive = sees && self.reports && self.params.source != TriggerSource::Audio;
         // Only exact digital silence can be left in place. Drain the delay, repair frames and
         // fades first. Read reports and focus on every block, including the first non-silent one.
         if self.params.mode == Mode::Mute
@@ -296,6 +307,7 @@ impl Engine {
             if self.params.source == TriggerSource::Audio || self.params.bypass {
                 continue;
             }
+            (self.reports, self.missed) = (true, 0);
             self.reported(at, pressed);
         }
         self.cursor = Some(cursor);
@@ -524,7 +536,11 @@ impl Engine {
         }
         let (channels, repair) = (&self.channels[..used], &mut self.repair);
         if !repair.speaking() {
-            return !repair.voice_begins(self.now, c.from, used);
+            let key = !repair.voice_begins(self.now, c.from, used);
+            // Long enough ago that the system would have told of it.
+            let told = self.now - c.from <= (REPORT_MS * 0.001 * self.rate) as i64;
+            self.missed = self.missed.saturating_add(u32::from(key && self.alive && !told));
+            return key;
         }
         // The system would have reported a key by now, unless it began to hide the keys this very moment. It was a "t"
         // or a "k".
