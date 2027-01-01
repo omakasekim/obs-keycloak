@@ -8,7 +8,7 @@
 
 ## 치지직 방송 준비
 
-1. OBS를 종료하고 [릴리스 목록](https://github.com/omakasekim/obs-keycloak/releases)에서 운영체제에 맞는 파일을 받으세요. 이 안내는 1.0.0 기준입니다. 버전과 `SHA256SUMS.txt`의 체크섬을 확인하세요.
+1. OBS를 종료하고 [릴리스 목록](https://github.com/omakasekim/obs-keycloak/releases)에서 운영체제에 맞는 파일을 받으세요. 이 안내는 1.0.1 기준입니다. 버전과 `SHA256SUMS.txt`의 체크섬을 확인하세요.
 2. 아래 표에 따라 설치한 뒤 OBS를 여세요. **설정 → 오디오**에서 샘플 레이트를 48 kHz로 맞추고, 방송 트랙에 실제로 연결된 마이크를 찾으세요.
 3. **오디오 믹서 → 마이크/보조 → ⋮ → 필터 → 오디오 필터 → + → KeyCloak (키보드 소리 숨기기)** 를 선택하세요.
 4. **균형 (권장)** 과 **비밀번호 입력 시 자동 음소거**를 그대로 두세요. 몇 초 뒤 필터 창을 다시 열어 맨 위에 아래 그림과 같이 키 입력과 비밀번호 입력창을 감지한다는 안내가 뜨는지 확인하세요. 소리만으로 감지한다면 비밀번호 보호 여부를 별도로 확인해야 합니다.
@@ -50,11 +50,12 @@
 - **필터가 안 보임** — OBS와 설치 파일의 아키텍처가 같은지, 중복 설치했는지 확인하세요. OBS를 재시작하고 로그에서 `obs-keycloak`을 찾으세요. 0.2.0에서 왔다면 예전 도우미를 종료하고 사용자 지정 설정을 확인하세요.
 - **Windows** — 관리자 권한으로 실행한 앱은 일반 권한의 도우미가 감지하지 못할 수 있습니다. 두 앱을 일반 권한으로 시험하세요.
 - **macOS** — 터미널이나 암호 관리자가 보안 입력을 계속 켜 두면 해당 입력창을 벗어나거나 앱을 종료하세요. 격리 상태는 `xattr -l "$HOME/Library/Application Support/obs-studio/plugins/obs-keycloak.plugin"`으로 확인합니다. ZIP 설치 스크립트는 해당 번들의 격리를 해제하므로 먼저 출처를 확인하세요.
-- **Linux** — X11 키 감지에는 libXi와 libX11, 비밀번호 감지에는 AT-SPI와 앱 지원이 필요합니다. Wayland에서는 소리로 키를 찾습니다. Flatpak 공유 메모리 경고가 뜨면 `flatpak override --user --device=shm com.obsproject.Studio`를 실행한 뒤 OBS를 다시 여세요. 로그인 시 도우미를 실행하려면 `./install.sh --service`를 쓰세요.
-- **트위치**에서는 필터를 건 같은 마이크를 생방송과 다시보기 트랙에 연결하세요. **SOOP**에서는 OBS로 RTMP 송출하세요. 프릭샷 단독 실행이나 다른 앱의 마이크에는 이 필터가 적용되지 않습니다.
+- **Linux** — X11 키 감지에는 libXi와 libX11, 비밀번호 감지에는 AT-SPI와 앱 지원이 필요합니다. GTK 앱은 입력창을 스스로 알립니다. Qt 앱은 데스크톱 접근성이 켜져 있을 때만 알리므로 `gsettings set org.gnome.desktop.interface toolkit-accessibility true`를 실행한 뒤 해당 앱을 다시 여세요. 꺼져 있으면 `keycloak-sentinel --status`에 표시됩니다. 비밀번호 입력창이 아니라 글자만 숨긴 GTK 4 입력창은 감지되지 않습니다. Wayland에서는 소리로 키를 찾습니다. Flatpak 공유 메모리 경고가 뜨면 `flatpak override --user --device=shm com.obsproject.Studio`를 실행한 뒤 OBS를 다시 여세요. 로그인 시 도우미를 실행하려면 `./install.sh --service`를 쓰세요.
+- **트위치**에서는 필터를 건 같은 마이크를 생방송과 다시보기 트랙에 연결하세요. **SOOP**에서는 OBS로 RTMP 송출하세요. 프릭샷 단독 실행에는 이 필터가 적용되지 않습니다.
+- **디스코드, 줌 같은 다른 앱**은 마이크를 직접 받으므로 키 소리가 그대로 들어갑니다. 필터를 거친 소리를 보내려면 Windows의 VB-CABLE, macOS의 BlackHole 같은 가상 케이블을 쓰세요. OBS **설정 → 오디오 → 고급**에서 모니터링 장치를 가상 케이블로 고르고, **고급 오디오 속성**에서 마이크를 **모니터링 및 출력**으로 바꾼 뒤, 다른 앱의 마이크로 같은 케이블을 고르세요.
 
 ## 개발자 안내
 
 Rust 1.86 이상에서 `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `scripts/check.sh`를 실행하세요. 실제 OBS 검사는 `KEYCLOAK_OBS`와 `KEYCLOAK_OBS_HEADERS`에 라이브러리와 헤더 경로를 지정하세요. 키 입력 시험은 별도 테스트 환경에서 진행하세요.
 
-[측정 방법](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/eval/README.md) · [변경 사항](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/CHANGELOG.md) · [MITNC-1.0](LICENSE) · [외부 구성 요소](THIRD-PARTY-NOTICES.txt)
+[측정 방법](https://github.com/omakasekim/obs-keycloak/blob/v1.0.1/eval/README.md) · [변경 사항](https://github.com/omakasekim/obs-keycloak/blob/v1.0.1/CHANGELOG.md) · [MITNC-1.0](LICENSE) · [외부 구성 요소](THIRD-PARTY-NOTICES.txt)

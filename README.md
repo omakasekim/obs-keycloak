@@ -8,7 +8,7 @@ Reduce keyboard noise on your microphone and automatically cover typing in recog
 
 ## Quick start
 
-1. Close OBS. Get the package for your system from [Releases](https://github.com/omakasekim/obs-keycloak/releases). These instructions cover 1.0.0. Check the version and compare the download with its entry in `SHA256SUMS.txt`.
+1. Close OBS. Get the package for your system from [Releases](https://github.com/omakasekim/obs-keycloak/releases). These instructions cover 1.0.1. Check the version and compare the download with its entry in `SHA256SUMS.txt`.
 2. Install using the table below. Start OBS and open **Audio Mixer → Mic/Aux → ⋮ → Filters → Audio Filters → + → KeyCloak (hide keystrokes)**. Choose the source actually carrying your microphone.
 3. Leave **Balanced (recommended)** and **Mute automatically** on. Reopen Filters after a few seconds. Check the status above the preset. If it says **by ear alone**, you have no confirmation of password detection.
 
@@ -44,17 +44,18 @@ If consonants disappear, lower sensitivity or try Light. If isolated clicks get 
 
 ## Streaming and troubleshooting
 
-- **CHZZK** — Set OBS audio to 48 kHz and check the mic on the stream track. **Twitch** — Route the same filtered source to both live and VOD tracks. **SOOP** — Use OBS for RTMP output. Standalone FreecShot cannot load this OBS filter. Other apps and desktop audio remain separate.
+- **CHZZK** — Set OBS audio to 48 kHz and check the mic on the stream track. **Twitch** — Route the same filtered source to both live and VOD tracks. **SOOP** — Use OBS for RTMP output. Standalone FreecShot cannot load this OBS filter. Desktop audio remains separate.
+- **Discord, Zoom and other apps** — They take the microphone directly, with every key in it. To give them the filtered sound, play it into a virtual cable such as VB-CABLE on Windows or BlackHole on macOS. Choose the cable as the monitoring device in OBS under **Settings → Audio → Advanced**, set the microphone to **Monitor and Output** in **Advanced Audio Properties**, and choose the same cable as the microphone in the other app.
 - **Missing filter** — Restart OBS, check the package architecture and review the current OBS log for `obs-keycloak`. Avoid installing two copies. If upgrading from 0.2.0, stop the old standalone helper and review any Custom settings.
 - **Helper missing** — Reopen the dialog. OBS starts keycloak-sentinel on demand. It normally exits around ten seconds after the last filter stops listening. The helper shares timing and shield state locally, without sending typed characters, window titles or passwords to the filter. A stale heartbeat after 500 ms returns the filter to ordinary processing. Allow for buffered audio and the fade.
 - **Windows** — An elevated program may be invisible to a normal helper. Test both applications at normal privileges. Custom controls may omit the password flag.
 - **macOS** — Secure Input can stay active in a terminal or password manager. Leave that field or quit the app and retest. To inspect quarantine, run `xattr -l "$HOME/Library/Application Support/obs-studio/plugins/obs-keycloak.plugin"`. The ZIP installer clears quarantine on that bundle. Verify the download first.
-- **Linux** — X11 needs libXi and libX11. Wayland falls back to sound detection. Field recognition needs AT-SPI and application support. For a Flatpak shared-memory warning, run `flatpak override --user --device=shm com.obsproject.Studio` and restart OBS. The optional `./install.sh --service` starts the helper at login.
+- **Linux** — X11 needs libXi and libX11. Wayland falls back to sound detection. Field recognition needs AT-SPI and application support. GTK programs report fields by themselves. Qt programs report them only with desktop accessibility on: run `gsettings set org.gnome.desktop.interface toolkit-accessibility true` and restart them. `keycloak-sentinel --status` tells whether it is off. A GTK 4 field that only hides its text, without being a real password field, is not recognized. For a Flatpak shared-memory warning, run `flatpak override --user --device=shm com.obsproject.Studio` and restart OBS. The optional `./install.sh --service` starts the helper at login.
 
 ## Developers
 
 Use Rust 1.86 or later. Run `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `scripts/check.sh`. Set `KEYCLOAK_OBS` to the libobs library and `KEYCLOAK_OBS_HEADERS` to its headers for integration and ABI checks. Use an isolated desktop for synthetic key tests. Build with `packaging/linux/build-tar.sh`, `packaging/macos/build-pkg.sh` or `packaging/windows/build.ps1`.
 
-[Measurements](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/eval/README.md) · [Changes](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/CHANGELOG.md) · [MITNC-1.0 license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
+[Measurements](https://github.com/omakasekim/obs-keycloak/blob/v1.0.1/eval/README.md) · [Changes](https://github.com/omakasekim/obs-keycloak/blob/v1.0.1/CHANGELOG.md) · [MITNC-1.0 license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.txt)
 
 Independent of the OBS Project and the Keycloak identity server.
