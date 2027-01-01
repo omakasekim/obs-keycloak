@@ -65,9 +65,20 @@ def settings_folder():
 
 def forget(home):
     """Puts away what OBS and this script wrote, and leaves the plugins where they are."""
-    for entry in home.iterdir() if home.exists() else ():
-        if entry.name != "plugins":
-            shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+    deadline = time.monotonic() + 30
+    for entry in list(home.iterdir()) if home.exists() else ():
+        if entry.name == "plugins":
+            continue
+        while entry.exists():
+            try:
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+                break
+            except OSError as error:
+                # A handle can outlive the process that opened the log. Retry only
+                # Windows sharing violations, including partially removed folders.
+                if getattr(error, "winerror", None) != 32 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
 
 
 def settings(home, sound, recordings, bypass, low_latency):
@@ -129,6 +140,16 @@ def samples_of(path):
     return both[::2]
 
 
+def stop_recording(running):
+    # On Windows, child processes can inherit the log handle. Target only
+    # the tree rooted at this test's still-running OBS, never a process name.
+    if SYSTEM == "Windows" and running.poll() is None:
+        subprocess.run(["taskkill.exe", "/PID", str(running.pid), "/T", "/F"], check=False)
+    if running.poll() is None:
+        running.kill()
+    running.wait()
+
+
 def record(obs, home, recordings):
     """Starts OBS as a person does, lets it record and ends it."""
     if SYSTEM == "Windows":
@@ -151,8 +172,7 @@ def record(obs, home, recordings):
         else:
             picture_of_the_screen()
     finally:
-        running.kill()
-        running.wait()
+        stop_recording(running)
     logs = list((home / "logs").glob("*.txt"))
     if not logs:
         sys.exit(f"OBS has written no log (it ended with {running.returncode})")
@@ -250,4 +270,5 @@ def main():
     print("the recording of OBS has the sound, and no keys")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -44,6 +44,7 @@ jobs:
           sudo apt-get install -yq --no-install-recommends obs-studio libobs0t64 libobs-dev shellcheck \
             xvfb xauth xdotool dbus dbus-x11 at-spi2-core libatspi2.0-0 python3-gi gir1.2-gtk-3.0 python3-numpy
       - run: scripts/check.sh
+      - run: python3 scripts/test_obs_cleanup.py
       - run: shellcheck install.sh packaging/linux/*.sh packaging/macos/*.sh scripts/*.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Offline audio comparisons
