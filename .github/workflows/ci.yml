@@ -100,6 +100,33 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: OBS
         run: echo "KEYCLOAK_OBS=$(scripts/get-obs.sh "$RUNNER_TEMP/obs")" >> "$GITHUB_ENV"
+      # Windows on ARM opens with a page that asks for a Microsoft account. It keeps the keyboard, which the test with a
+      # password field needs.
+      - name: The page that asks for an account gives the keyboard back
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key ScoobeSystemSettingEnabled 0 -Type DWord
+          Add-Type -Namespace Front -Name Window -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int length);
+          '@
+          foreach ($try in 1..10) {
+              $window = [Front.Window]::GetForegroundWindow()
+              $title = [System.Text.StringBuilder]::new(256)
+              [void][Front.Window]::GetWindowText($window, $title, $title.Capacity)
+              $process = [uint32]0
+              [void][Front.Window]::GetWindowThreadProcessId($window, [ref]$process)
+              $name = if ($process) { (Get-Process -Id $process).ProcessName } else { 'nobody' }
+              Write-Output "in front: '$title' of $name"
+              if ("$title" -ne 'Microsoft account') { break }
+              Stop-Process -Force -Id $process
+              Start-Sleep 2
+          }
       - run: cargo test --workspace --locked -- --nocapture
         env:
           KEYCLOAK_PRESS_KEYS: 1
