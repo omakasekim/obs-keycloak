@@ -1,0 +1,47 @@
+[package]
+name = "keycloak-sentinel"
+description = "Tells the KeyCloak filter in OBS when a password is typed and when a key moves, never which one"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keycloak-hook = { path = "../keycloak-hook" }
+keycloak-ipc = { path = "../keycloak-ipc" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# What `#[implement]` of `windows` writes names this crate.
+windows-core = "0.59"
+windows = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The tests press a key that no keyboard has, and ask the system what the helper takes of the computer.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+core-graphics = "0.25"
+
+# And they open a window with a password field.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
