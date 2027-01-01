@@ -10,16 +10,24 @@ extern crate alloc;
 
 mod bus;
 mod click;
+mod decoy;
 mod detector;
 mod engine;
 mod fft;
 mod filters;
 mod hash;
 mod params;
+mod preset;
+mod ramp;
 mod repair;
 mod rng;
 mod scramble;
+mod shield;
 
 pub use bus::TriggerBus;
+pub use decoy::DecoyPool;
 pub use engine::{Engine, MAX_CHANNELS};
 pub use params::{HybridBase, Mode, Params, SharedParams, TriggerSource, LONGEST_DELAY_MS};
+pub use preset::ProtectionPreset;
+pub use ramp::GainRamp;
+pub use shield::ShieldMode;

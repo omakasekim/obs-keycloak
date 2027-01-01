@@ -1,21 +1,27 @@
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const SLOTS: u64 = 64;
 
 /// Times of key presses and releases, from one writing thread to any number of engines. Nobody ever waits: a reader that
 /// falls 64 presses behind skips the oldest ones.
+///
+/// It is laid out the same way in every program, and every pattern of bits in it has a meaning. So it can lie in memory
+/// that the helper and OBS share.
+#[repr(C)]
 pub struct TriggerBus {
-    slots: [AtomicU64; SLOTS as usize],
     head: AtomicU64,
-    alive: AtomicBool,
+    alive: AtomicU32,
+    unused: u32,
+    slots: [AtomicU64; SLOTS as usize],
 }
 
 impl TriggerBus {
     pub const fn new() -> Self {
         Self {
-            slots: [const { AtomicU64::new(0) }; SLOTS as usize],
             head: AtomicU64::new(0),
-            alive: AtomicBool::new(false),
+            alive: AtomicU32::new(0),
+            unused: 0,
+            slots: [const { AtomicU64::new(0) }; SLOTS as usize],
         }
     }
 
@@ -27,13 +33,13 @@ impl TriggerBus {
         self.head.store(head.wrapping_add(1), Ordering::Release);
     }
 
-    /// Whether the one who reports key presses is there at all.
+    /// Whether the one who reports key presses is there at all, and sees them.
     pub fn set_alive(&self, alive: bool) {
-        self.alive.store(alive, Ordering::Relaxed);
+        self.alive.store(u32::from(alive), Ordering::Relaxed);
     }
 
     pub fn alive(&self) -> bool {
-        self.alive.load(Ordering::Relaxed)
+        self.alive.load(Ordering::Relaxed) != 0
     }
 
     /// Where a reader begins that wants only what comes from now on.
@@ -97,5 +103,12 @@ mod tests {
             core::iter::from_fn(|| bus.next(&mut cursor)).last(),
             Some((199, false))
         );
+    }
+
+    #[test]
+    fn it_has_the_same_shape_in_every_program() {
+        assert_eq!(core::mem::size_of::<TriggerBus>(), 16 + 8 * SLOTS as usize);
+        assert_eq!(core::mem::align_of::<TriggerBus>(), 8);
+        assert_eq!(core::mem::offset_of!(TriggerBus, slots), 16);
     }
 }

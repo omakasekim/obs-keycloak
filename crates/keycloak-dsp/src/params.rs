@@ -52,6 +52,12 @@ pub struct Params {
     pub bypass: bool,
     /// Acts as if a key were pressed twice a second.
     pub test: bool,
+    /// While a password is typed, nothing of the microphone comes out at all. This counts even while `bypass` is on.
+    pub shield: bool,
+    /// Then keystrokes that nobody made are heard instead of silence.
+    pub shield_decoys: bool,
+    /// The shield stays for as long as the password field has the keyboard, and not only while keys move in it.
+    pub shield_whole: bool,
 }
 
 impl Default for Params {
@@ -67,6 +73,9 @@ impl Default for Params {
             click_db: -30.0,
             bypass: false,
             test: false,
+            shield: true,
+            shield_decoys: false,
+            shield_whole: false,
         }
     }
 }
@@ -100,6 +109,9 @@ pub struct SharedParams {
     click_db: AtomicU32,
     bypass: AtomicBool,
     test: AtomicBool,
+    shield: AtomicBool,
+    shield_decoys: AtomicBool,
+    shield_whole: AtomicBool,
 }
 
 impl SharedParams {
@@ -117,6 +129,9 @@ impl SharedParams {
             click_db: float(p.click_db),
             bypass: AtomicBool::new(p.bypass),
             test: AtomicBool::new(p.test),
+            shield: AtomicBool::new(p.shield),
+            shield_decoys: AtomicBool::new(p.shield_decoys),
+            shield_whole: AtomicBool::new(p.shield_whole),
         }
     }
 
@@ -132,6 +147,9 @@ impl SharedParams {
         self.click_db.store(p.click_db.to_bits(), Relaxed);
         self.bypass.store(p.bypass, Relaxed);
         self.test.store(p.test, Relaxed);
+        self.shield.store(p.shield, Relaxed);
+        self.shield_decoys.store(p.shield_decoys, Relaxed);
+        self.shield_whole.store(p.shield_whole, Relaxed);
     }
 
     pub fn load(&self) -> Params {
@@ -159,6 +177,9 @@ impl SharedParams {
             click_db: float(&self.click_db),
             bypass: self.bypass.load(Relaxed),
             test: self.test.load(Relaxed),
+            shield: self.shield.load(Relaxed),
+            shield_decoys: self.shield_decoys.load(Relaxed),
+            shield_whole: self.shield_whole.load(Relaxed),
         }
     }
 }
@@ -180,6 +201,9 @@ mod tests {
             click_db: 20.0,
             bypass: true,
             test: true,
+            shield: false,
+            shield_decoys: true,
+            shield_whole: true,
         };
         let shared = SharedParams::new(Params::default());
         assert_eq!(shared.load(), Params::default());

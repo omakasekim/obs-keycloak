@@ -4,7 +4,7 @@ description = "Hides which key was pressed in a microphone signal, in real time"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [lints]

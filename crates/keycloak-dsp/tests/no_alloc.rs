@@ -1,6 +1,6 @@
 //! The audio path must not touch the heap: every allocation and release is counted.
 
-use keycloak_dsp::{Engine, HybridBase, Mode, Params, SharedParams, TriggerBus, TriggerSource};
+use keycloak_dsp::{Engine, HybridBase, Mode, Params, SharedParams, ShieldMode, TriggerBus, TriggerSource};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
@@ -55,6 +55,8 @@ fn the_audio_path_never_touches_the_heap() {
                         bypass,
                         test: true,
                         decoy_rate: 1.0,
+                        shield_decoys: source == TriggerSource::Hook,
+                        shield_whole: bypass,
                         ..Params::default()
                     };
                     shared.store(p);
@@ -71,6 +73,10 @@ fn the_audio_path_never_touches_the_heap() {
                         // More presses at once than the engine has room for.
                         (0..if block % 10 == 0 { 100 } else { 1 })
                             .for_each(|_| bus.push(time, block % 3 != 0));
+                        // A password now and then, with a helper that comes and goes.
+                        let shield = [ShieldMode::Normal, ShieldMode::HardMute, ShieldMode::DecoyFlood]
+                            [block / 15 % 3];
+                        engine.set_helper(block % 7 != 0, shield);
                         engine.process_block(&mut [&mut left, &mut right], &shared, &bus, time);
                         time += 1024 * 1_000_000_000 / 48_000;
                         blocks += 1;

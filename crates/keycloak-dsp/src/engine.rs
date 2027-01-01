@@ -7,6 +7,7 @@ use crate::{
     repair::{Kind, Repair, Strike},
     rng::Rng,
     scramble::Scramble,
+    shield::{Shield, ShieldMode, GATED_FROM_MS},
     TriggerBus,
 };
 use alloc::vec::Vec;
@@ -38,6 +39,8 @@ const TAIL_MS: f32 = 25.0;
 /// In what is heard instead of a key, this much is the key itself, scrambled, and this much a random one.
 const SCRAMBLED: f32 = 0.12;
 const SCRAMBLED_KEY: f32 = 0.6;
+/// Nobody moves more keys than this during one block, and reading them has to end whatever is written there.
+const MOST_REPORTS: usize = 128;
 
 /// A stretch of the signal to be covered, counted in input samples.
 #[derive(Clone, Copy)]
@@ -94,6 +97,11 @@ pub struct Engine {
     next_test: u32,
     /// How loud the keys of this keyboard are.
     loudness: f32,
+    /// How loud the artificial click is.
+    click: f32,
+    shield: Shield,
+    /// Whether the helper is there at all.
+    helper: bool,
 }
 
 const LONG_AGO: i64 = i64::MIN / 4;
@@ -138,7 +146,22 @@ impl Engine {
             next_decoy: 0.0,
             next_test: 0,
             loudness: 0.0,
+            click: level_of(&params),
+            shield: Shield::new(rate, (seed ^ seed >> 32) as u32),
+            helper: true,
         }
+    }
+
+    /// What the helper says about this moment: whether it is there, so that its reports of keys count, and whether a
+    /// password is being typed. Without a call, it counts as there, and no password is typed.
+    pub fn set_helper(&mut self, there: bool, shield: ShieldMode) {
+        self.helper = there;
+        self.shield.tell(shield);
+    }
+
+    /// The reports come from another place from now on: those of the old one are not looked at any more.
+    pub fn forget_reports(&mut self) {
+        self.cursor = None;
     }
 
     /// The delay of the signal in samples.
@@ -163,6 +186,7 @@ impl Engine {
         self.hash.clear();
         self.repair.forget_room();
         self.covers = [None; 32];
+        self.shield.clear();
         (self.gate, self.tail, self.loudness) = (0.0, 0, 0.0);
         (self.delay, self.change) = (self.next_delay, 0);
         (self.last_key, self.last_sound, self.keys_in_burst) = (LONG_AGO, LONG_AGO, 0);
@@ -175,6 +199,9 @@ impl Engine {
     fn take(&mut self, p: Params) {
         if p.sensitivity != self.params.sensitivity {
             self.detector.set_sensitivity(p.sensitivity);
+        }
+        if p.click_db != self.params.click_db {
+            self.click = level_of(&p);
         }
         let delay = delay_of(self.rate, &p);
         if delay != self.next_delay && self.change == 0 {
@@ -201,8 +228,15 @@ impl Engine {
         time_ns: u64,
     ) {
         self.take(shared.load());
-        self.alive = bus.alive() && self.params.source != TriggerSource::Audio;
+        let sees = self.helper && bus.alive();
+        self.alive = sees && self.params.source != TriggerSource::Audio;
         let frames = planes.iter().map(|p| p.len()).min().unwrap_or(0);
+        // Whoever does not see the keys, or cannot cover one from its beginning, covers all of the time a password
+        // field has the keyboard.
+        let whole = self.params.shield_whole || !sees || (self.delay as i64) < self.samples(GATED_FROM_MS);
+        let out = self.now - self.delay as i64;
+        self.shield
+            .block(self.now, frames, out, &self.params, whole, &mut self.rng);
         self.read_bus(bus, time_ns, frames);
         // A channel nobody prepared for must not pass by uncovered.
         for plane in planes.iter_mut().skip(self.channels.len()) {
@@ -215,8 +249,11 @@ impl Engine {
 
     fn read_bus(&mut self, bus: &TriggerBus, time_ns: u64, frames: usize) {
         let mut cursor = self.cursor.unwrap_or_else(|| bus.end());
-        while let Some((time, pressed)) = bus.next(&mut cursor) {
-            if self.params.source == TriggerSource::Audio || self.params.bypass {
+        for _ in 0..MOST_REPORTS {
+            let Some((time, pressed)) = bus.next(&mut cursor) else {
+                break;
+            };
+            if !self.helper {
                 continue;
             }
             let apart = time.wrapping_sub(time_ns) as i64;
@@ -226,7 +263,13 @@ impl Engine {
             } else {
                 (apart as f64 * 1e-9 * f64::from(self.rate)) as i64
             };
-            self.reported(self.now + place, pressed);
+            let at = self.now + place;
+            // A password is covered whatever else is switched off.
+            self.shield.key(at, self.now - self.delay as i64, &mut self.rng);
+            if self.params.source == TriggerSource::Audio || self.params.bypass {
+                continue;
+            }
+            self.reported(at, pressed);
         }
         self.cursor = Some(cursor);
     }
@@ -364,7 +407,7 @@ impl Engine {
         if self.params.mode == Mode::Hybrid {
             wait += self.rng.range(0.0, 0.012) * self.rate;
         }
-        let level = libm::powf(10.0, self.params.click_db / 20.0);
+        let level = self.click;
         if self.scrambles() {
             let known = if self.loudness > 0.0 { self.loudness } else { level };
             let loudness = SCRAMBLED_KEY * known * self.rng.range(0.6, 1.0);
@@ -562,6 +605,14 @@ impl Engine {
         let taps = (self.tail > 0 && self.scrambles()).then(|| self.scramble.step(&mut self.rng));
         let added = self.player.next() + self.hash.next();
         let changing = self.changing();
+        let (kept, flood) = self.shield.next(self.now - self.delay as i64);
+        let flood = if flood == 0.0 {
+            0.0
+        } else if self.loudness > 0.0 {
+            flood * self.loudness
+        } else {
+            flood * self.click
+        };
         let mut peak = 0.0f32;
         for (c, plane) in planes.iter_mut().enumerate().take(used) {
             let channel = &mut self.channels[c];
@@ -577,11 +628,13 @@ impl Engine {
             if let Some(taps) = taps {
                 y += SCRAMBLED * self.scramble.read(c, taps, &channel.key);
             }
-            plane[i] = if changing == 1.0 {
+            let out = if changing == 1.0 {
                 y + added
             } else {
                 changing * y + added
             };
+            // Untouched unless a password is typed.
+            plane[i] = if kept == 1.0 { out } else { kept * out + flood };
         }
         // Rises at once and falls over seconds.
         self.loudness = peak.max(self.loudness * (1.0 - 0.2 / self.rate));
@@ -591,4 +644,8 @@ impl Engine {
 
 fn delay_of(rate: f32, p: &Params) -> usize {
     (rate * p.lookahead_ms * 0.001 + 0.5) as usize
+}
+
+fn level_of(p: &Params) -> f32 {
+    libm::powf(10.0, p.click_db / 20.0)
 }
