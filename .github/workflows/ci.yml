@@ -22,11 +22,12 @@ defaults:
     shell: bash
 
 jobs:
-  # On Linux nothing is released. Its OBS is the oldest one the plugin works with: 30.
+  # The OBS of Ubuntu 24.04 is the oldest one the plugin works with: 30.0. Here the helper is tested with real keys
+  # and a real password field, and the package is installed the way a user installs it and records in the whole of OBS.
   linux:
-    name: Checks, and OBS 30
+    name: Checks, and OBS 30 on Linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,17 +38,36 @@ jobs:
           rustup default "$RUST"
           rustup toolchain install 1.86.0 --profile minimal --no-self-update
       - run: cargo fmt --all --check
+      - name: OBS 30, and a desktop that nobody sees
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends obs-studio libobs0t64 libobs-dev shellcheck \
+            xvfb xauth xdotool dbus dbus-x11 at-spi2-core libatspi2.0-0 python3-gi gir1.2-gtk-3.0
       - run: scripts/check.sh
+      - run: shellcheck install.sh packaging/linux/*.sh packaging/macos/*.sh scripts/*.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: The oldest compiler that is promised
         run: cargo +1.86.0 check --workspace --locked --target-dir target/oldest
-      - name: OBS 30
-        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libobs0t64 xvfb
-      # OBS does not start without a screen here.
-      - run: xvfb-run --auto-servernum cargo test --workspace --locked -- --nocapture
+      - name: Tests, with real keys, a real password field and the real OBS
+        run: scripts/desk.sh cargo test --workspace --locked -- --nocapture
         env:
           KEYCLOAK_OBS: /usr/lib/x86_64-linux-gnu/libobs.so.0
+          KEYCLOAK_OBS_HEADERS: /usr/include/obs
+          KEYCLOAK_PRESS_KEYS: 1
+          KEYCLOAK_PASSWORD_FIELD: 1
+          KEYCLOAK_MIX: 1
+      - name: The package, installed the way a user installs it, records in the whole of OBS
+        run: |
+          packaging/linux/build-tar.sh
+          mkdir "$RUNNER_TEMP/release"
+          tar -xzf dist/obs-keycloak-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP/release"
+          "$RUNNER_TEMP/release/install.sh"
+          scripts/desk.sh python3 scripts/obs-recording.py obs
+          scripts/desk.sh python3 scripts/obs-recording.py obs --low-latency
+          "$RUNNER_TEMP/release/install.sh" --uninstall
+          test ! -e ~/.config/obs-studio/plugins/obs-keycloak
 
+  # OBS Studio itself, in its newest version, on the two systems most people use it on.
   systems:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
@@ -74,4 +94,5 @@ jobs:
       - run: cargo test --workspace --locked -- --nocapture
         env:
           KEYCLOAK_PRESS_KEYS: 1
+          KEYCLOAK_PASSWORD_FIELD: 1
           KEYCLOAK_MIX: 1

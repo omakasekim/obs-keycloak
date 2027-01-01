@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes THIRD-PARTY-NOTICES.txt: the licences of all code that is part of the plugin or the keyboard helper.
+"""Writes THIRD-PARTY-NOTICES.txt: the licences of all code that is part of the plugin or its helper.
 
     scripts/third-party.py            writes it
     scripts/third-party.py --check    fails if it is not up to date
@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OWN = {"keycloak-dsp", "keycloak-obs", "keycloak-hook"}
+OWN = {"keycloak-dsp", "keycloak-hook", "keycloak-ipc", "keycloak-obs", "keycloak-sentinel"}
 RUST = """Copyright (c) The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
@@ -61,7 +61,7 @@ def main():
             sys.exit(f"{crate[0]}: {packages[crate]['license']} was not looked at yet")
         texts.setdefault(licence(packages[crate]), []).append(" ".join(crate))
     out = ["# Third-party software", "",
-           "The plugin and the keyboard helper contain the following free software, used under the MIT licence. It is",
+           "The plugin and its helper contain the following free software, used under the MIT licence. This file is",
            "written by `scripts/third-party.py`.", "", "## The standard library of Rust", "", "```text", RUST, "```"]
     for text, names in sorted(texts.items(), key=lambda t: t[1]):
         out += ["", "## " + ", ".join(names), "", "```text", text, "```"]

@@ -1,10 +1,14 @@
-"""Records with the whole of OBS Studio on Windows, once with the filter on and once with it only delaying the sound,
-and listens to both recordings: the keys have to be in the one and gone from the other.
+"""Records with the whole of OBS Studio, once with the filter on and once with it only delaying the sound, and listens
+to both recordings: the keys have to be in the one and gone from the other. The plugin has to be installed already,
+as its installers do it, and has to start its helper by itself.
 
-usage: windows-recording.py OBS_FOLDER PLUGIN_FOLDER
+usage: obs-recording.py OBS [--low-latency]
 
-It installs the plugin where the README says and writes settings for OBS. So it is for the throwaway computers of
-GitHub, and refuses to run where OBS has settings already.
+OBS is the folder of OBS Studio on Windows, OBS.app on macOS, and the program `obs` on Linux. With --low-latency,
+OBS is set to "Low Latency Audio Buffering Mode", in which it throws away sound that says it is old: the sound has to
+be in the recordings all the same.
+
+It writes settings for OBS. So it is for throwaway computers, and refuses to run where OBS has settings already.
 """
 
 import array
@@ -12,6 +16,7 @@ import json
 import math
 import os
 import pathlib
+import platform
 import random
 import shutil
 import subprocess
@@ -19,6 +24,8 @@ import sys
 import tempfile
 import time
 import wave
+
+SYSTEM = platform.system()
 
 RATE = 48_000
 # One round of the sound: a tone that says where it begins, and then six keys.
@@ -47,17 +54,37 @@ def test_sound(path):
         out.writeframes(samples.tobytes())
 
 
-def settings(home, sound, recordings, bypass):
+def settings_folder():
+    """Where OBS keeps its settings, and on Linux and macOS the plugins of the user as well."""
+    if SYSTEM == "Windows":
+        return pathlib.Path(os.environ["APPDATA"]) / "obs-studio"
+    if SYSTEM == "Darwin":
+        return pathlib.Path.home() / "Library/Application Support/obs-studio"
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "obs-studio"
+
+
+def forget(home):
+    """Puts away what OBS and this script wrote, and leaves the plugins where they are."""
+    for entry in home.iterdir() if home.exists() else ():
+        if entry.name != "plugins":
+            shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+
+
+def settings(home, sound, recordings, bypass, low_latency):
     """What OBS would write itself after it has been set up by hand."""
     profile, scenes = home / "basic/profiles/Test", home / "basic/scenes"
     for folder in (profile, scenes, recordings):
         folder.mkdir(parents=True, exist_ok=True)
-    (home / "user.ini").write_text(
-        "[General]\nFirstRun=true\nConfirmOnExit=false\n\n"
-        "[Basic]\nProfile=Test\nProfileDir=Test\nSceneCollection=Test\nSceneCollectionFile=Test.json\n"
-        "ConfigOnNewProfile=false\n"
-    )
-    (home / "global.ini").write_text("[General]\nEnableAutoUpdates=false\nInfoIncrement=-1\nLastVersion=553648128\n")
+    # OBS 30 keeps all of this in global.ini, and names the file of the scenes without its ending. From 31 on, what
+    # belongs to the user is in user.ini, and the file has its whole name.
+    for file, scenes_file in (("global.ini", "Test"), ("user.ini", "Test.json")):
+        (home / file).write_text(
+            "[General]\nFirstRun=true\nConfirmOnExit=false\nEnableAutoUpdates=false\nInfoIncrement=-1\n"
+            "LastVersion=553648128\n\n"
+            f"[Basic]\nProfile=Test\nProfileDir=Test\nSceneCollection=Test\nSceneCollectionFile={scenes_file}\n"
+            "ConfigOnNewProfile=false\n\n"
+            f"[Audio]\nLowLatencyAudioBuffering={'true' if low_latency else 'false'}\n"
+        )
     # A recording of the sound alone, as it leaves the mixer: 16 bits, nothing compressed.
     (profile / "basic.ini").write_text(
         "[General]\nName=Test\n\n[Output]\nMode=Advanced\nFilenameFormatting=recording\n\n"
@@ -104,9 +131,16 @@ def samples_of(path):
 
 def record(obs, home, recordings):
     """Starts OBS as a person does, lets it record and ends it."""
-    program = obs / "bin/64bit/obs64.exe"
+    if SYSTEM == "Windows":
+        program = obs / "bin/64bit/obs64.exe"
+    elif SYSTEM == "Darwin":
+        program = obs / "Contents/MacOS/OBS"
+    else:
+        program = obs
     command = [str(program), "--startrecording", "--minimize-to-tray", "--disable-updater", "--verbose"]
-    running = subprocess.Popen(command + ["--disable-missing-files-check"], cwd=program.parent)
+    # Windows: OBS looks for its files from the folder of its program.
+    folder = program.parent if SYSTEM == "Windows" else None
+    running = subprocess.Popen(command + ["--disable-missing-files-check"], cwd=folder)
     enough, file, start = SECONDS * RATE * 4, None, time.monotonic()
     try:
         while time.monotonic() - start < 120 and running.poll() is None:
@@ -119,8 +153,11 @@ def record(obs, home, recordings):
     finally:
         running.kill()
         running.wait()
-    log = max((home / "logs").glob("*.txt"), key=lambda p: p.stat().st_mtime).read_text(errors="replace")
-    words = ("keycloak", "OBS 3", "CPU Name", "Loading up D3D11", "D3D11 loaded", "Recording", "error", "failed")
+    logs = list((home / "logs").glob("*.txt"))
+    if not logs:
+        sys.exit(f"OBS has written no log (it ended with {running.returncode})")
+    log = max(logs, key=lambda p: p.stat().st_mtime).read_text(errors="replace")
+    words = ("keycloak", "OBS 3", "CPU Name", "Loading up", "D3D11 loaded", "Recording", "buffering", "lagging")
     for line in log.splitlines():
         if any(word.lower() in line.lower() for word in words):
             print("   ", line[:200])
@@ -131,6 +168,8 @@ def record(obs, home, recordings):
 
 def picture_of_the_screen():
     """For whoever has to find out why OBS did not record."""
+    if SYSTEM != "Windows":
+        return
     place = os.environ.get("RUNNER_TEMP", tempfile.gettempdir()) + "\\screen.png"
     take = (
         "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
@@ -169,27 +208,39 @@ def keys_in(sound):
 
 
 def main():
-    obs, plugin = (pathlib.Path(a).resolve() for a in sys.argv[1:3])
-    home = pathlib.Path(os.environ["APPDATA"]) / "obs-studio"
-    if home.exists():
-        sys.exit(f"{home} exists: this is not a throwaway computer")
-    place = pathlib.Path(os.environ["ProgramData"]) / "obs-studio/plugins/obs-keycloak"
-    shutil.copytree(plugin, place, dirs_exist_ok=True)
+    arguments = sys.argv[1:]
+    low_latency = "--low-latency" in arguments
+    places = [a for a in arguments if a != "--low-latency"]
+    if len(places) != 1:
+        sys.exit(__doc__)
+    obs = pathlib.Path(shutil.which(places[0]) or places[0]).resolve()
+    home = settings_folder()
+    if any(entry.name != "plugins" for entry in home.iterdir()) if home.exists() else False:
+        sys.exit(f"OBS has settings in {home}: this is not a throwaway computer")
     work = pathlib.Path(tempfile.mkdtemp())
     test_sound(work / "sound.wav")
-    result = {}
+    result, started = {}, False
     for bypass in (True, False):
-        print("only delayed" if bypass else "with the filter on")
+        print("only delayed" if bypass else "with the filter on", "(low latency audio buffering)" if low_latency else "")
         recordings = work / f"bypass-{bypass}"
-        settings(home, work / "sound.wav", recordings, bypass)
+        settings(home, work / "sound.wav", recordings, bypass, low_latency)
         sound, log = record(obs, home, recordings)
+        # OBS was not asked to end, and would ask about it at the next start.
+        forget(home)
         if "[obs-keycloak] version" not in log:
             sys.exit("OBS has not loaded the plugin")
+        # The helper lies beside the plugin, which starts it with the first filter and hears from it at once. The
+        # second time it may still be there: it ends ten seconds after OBS.
+        started = started or "[obs-keycloak] started the helper (keycloak-sentinel)" in log
+        if "[obs-keycloak] the helper is there: it reports keys and password fields" not in log:
+            sys.exit("the plugin has not heard from its helper")
+        if low_latency and "low latency audio buffering" not in log:
+            sys.exit("the plugin has not noticed the low latency audio buffering")
         result[bypass] = keys_in(sound)
         for peaks in result[bypass]:
             print("    six keys, how loud: " + "  ".join(f"{p:.5f}" for p in peaks))
-        # OBS was not asked to end, and would ask about it at the next start.
-        shutil.rmtree(home)
+    if not started:
+        sys.exit("the plugin has not started its helper")
     if not result[True] or not result[False]:
         sys.exit("no whole round is in the recording")
     open_, covered = min(map(min, result[True])), max(map(max, result[False]))

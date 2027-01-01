@@ -22,7 +22,7 @@ echo "$sum  $folder/$file" | "${sums[@]}" --check - >&2
 case "$file" in
   *.dmg)
     # The image asks to agree to the licence of OBS, the GPL. (In a pipe, "yes" would end with an error.)
-    PAGER=cat hdiutil attach -nobrowse -readonly -mountpoint "$folder/image" "$folder/$file" < <(yes) > /dev/null
+    PAGER="cat" hdiutil attach -nobrowse -readonly -mountpoint "$folder/image" "$folder/$file" < <(yes) > /dev/null
     cp -R "$folder/image/OBS.app" "$folder/"
     hdiutil detach -quiet "$folder/image"
     echo "$folder/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs"
