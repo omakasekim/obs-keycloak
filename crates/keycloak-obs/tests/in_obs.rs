@@ -1064,36 +1064,59 @@ fn inside(library_path: &Path) {
                 "the helper sees no keys here:\n{status}"
             );
             set_float(c"sensitivity", 0.0);
-            bench.play(50, |_| 0.0, |_, _| {});
-            bench.take();
-            let mut cursor = helper.segment().keys.end();
-            let start = Instant::now();
-            let keys = thread::spawn(move || {
-                let moves = hits.map(|hit| (hit / BLOCK * 10) as u64);
-                for (ms, down) in moves.iter().flat_map(|ms| [(*ms, true), (ms + 80, false)]) {
-                    thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
-                    assert!(press::key(down), "no key could be pressed");
+            let mut judged = 0;
+            for again in 0..5 {
+                bench.play(50, |_| 0.0, |_, _| {});
+                bench.take();
+                let mut cursor = helper.segment().keys.end();
+                let start = Instant::now();
+                // When each key really went down, on the clock of the sound.
+                let keys = thread::spawn(move || {
+                    let mut pressed = [0u64; 7];
+                    for (hit, pressed) in hits.iter().zip(&mut pressed) {
+                        let ms = (hit / BLOCK * 10) as u64;
+                        for (ms, down) in [(ms, true), (ms + 80, false)] {
+                            thread::sleep(Duration::from_millis(ms).saturating_sub(start.elapsed()));
+                            if down {
+                                *pressed = audio_clock_ns();
+                            }
+                            assert!(press::key(down), "no key could be pressed");
+                        }
+                    }
+                    pressed
+                });
+                bench.play(500, &faint, |_, _| {});
+                let pressed = keys.join().unwrap();
+                let heard: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
+                let reports: Vec<(u64, bool)> =
+                    std::iter::from_fn(|| helper.segment().keys.next(&mut cursor)).collect();
+                let with = left_of(hits, &heard);
+                let sounded = hits.map(|hit| bench.first + (hit / BLOCK) as u64 * 10_000_000);
+                let apart = |a: u64, b: u64| (a as i64 - b as i64) / 1_000_000;
+                let late: [i64; 7] = std::array::from_fn(|k| apart(pressed[k], sounded[k]));
+                let downs: Vec<u64> = reports.iter().filter(|r| r.1).map(|r| r.0).collect();
+                let told: Vec<i64> = downs.iter().zip(pressed).map(|(a, b)| apart(*a, b)).collect();
+                println!("faint keys with real ones: {with:.5?} is left. They went down {late:?} ms after their sound,");
+                println!("and the helper reported them as {told:?} ms after that");
+                assert!(downs.len() >= 7, "keys were not reported: {reports:?}");
+                // A busy computer may press a key long after its sound, and then there is nothing to cover. Every key that
+                // came in time has to be covered.
+                for (k, late) in late
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, late)| (-30..=15).contains(*late))
+                {
+                    assert!(
+                        with[k] < without[k] / 4.0,
+                        "key {k} went down {late} ms after its sound and was not covered"
+                    );
+                    judged += 1;
                 }
-            });
-            bench.play(500, &faint, |_, _| {});
-            keys.join().unwrap();
-            let pressed: Vec<f32> = bench.take().iter().flat_map(|b| b.1.clone()).collect();
-            let reports: Vec<bool> =
-                std::iter::from_fn(|| helper.segment().keys.next(&mut cursor).map(|(_, down)| down))
-                    .collect();
-            let with = left_of(hits, &pressed);
-            println!(
-                "faint keys: {with:.5?} is left with real keys, which the helper reported as {reports:?}"
-            );
-            assert!(
-                reports.iter().filter(|down| **down).count() >= 7,
-                "keys were not reported"
-            );
-            let covered = with
-                .iter()
-                .zip(without)
-                .filter(|(with, without)| **with < without / 4.0);
-            assert!(covered.count() >= 5);
+                if judged >= 5 {
+                    break;
+                }
+                assert!(again < 4, "this computer is too busy: {judged} keys came in time");
+            }
         } else {
             eprintln!("SKIPPED: no real key was pressed. KEYCLOAK_PRESS_KEYS=1 allows it.");
         }

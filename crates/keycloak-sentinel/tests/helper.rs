@@ -250,7 +250,8 @@ fn a_helper_that_is_killed_counts_as_gone_within_half_a_second() {
     });
     let gone = killed.elapsed().as_millis();
     println!("killed: the filter goes on without the helper after {gone} ms");
-    // Its last word was at most 100 ms old when it was killed, and counts for 500 ms.
+    // Its last word was at most 100 ms old when it was killed, and counts for 500 ms. Windows sleeps and counts in steps of
+    // 16 ms.
     assert!((350..=600).contains(&gone), "{gone} ms");
     assert_eq!(shield.read_active_mode(current_time_ms()), ShieldMode::Normal);
     let (status, runs) = ask(&["--status"]);
@@ -428,13 +429,15 @@ fn it_takes_next_to_nothing_of_the_computer() {
         drop(listener);
         stop();
         assert!(helper.said().1);
-        let own = own.map_or(String::new(), |mb| format!(" ({mb:.2} MB of its own)"));
+        let of_its_own = own.map_or(String::new(), |mb| format!(" ({mb:.2} MB of its own)"));
         println!(
-            "helper, a filter listens {listened}: {resident:.2} MB in memory{own}, {took:.3} % of one processor over {} s",
+            "helper, a filter listens {listened}: {resident:.2} MB in memory{of_its_own}, {took:.3} % of one processor over {} s",
             watched.as_secs()
         );
         // Far from what it takes, and near enough to notice when something goes wrong.
-        assert!(resident < 24.0 && took < 1.0);
+        // What it shares with other programs depends on the system more than on the helper.
+        assert!(resident < 40.0 && took < 1.0);
+        assert!(own.is_none_or(|mb| mb < 8.0));
     }
 }
 
@@ -715,7 +718,8 @@ mod password {
         let mut ready = !window.is_null() && !plain.is_null() && !secret.is_null();
         if ready {
             // The window has the keyboard once Windows has given it: only then can a field have it.
-            ready = (0..100).any(|_| {
+            // Something of Windows itself may have it for some seconds after the start.
+            ready = (0..500).any(|_| {
                 thread::sleep(Duration::from_millis(20));
                 to_front(window)
             });
@@ -726,7 +730,12 @@ mod password {
             match orders.try_recv() {
                 Ok(password) => {
                     let wanted = if password { secret } else { plain };
-                    let front = to_front(window);
+                    let front = (0..50).any(|_| {
+                        to_front(window) || {
+                            thread::sleep(Duration::from_millis(20));
+                            false
+                        }
+                    });
                     unsafe { SetFocus(wanted) };
                     answer_windows();
                     let _ = answers.send(front && unsafe { GetFocus() } == wanted);
