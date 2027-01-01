@@ -8,7 +8,6 @@
 - A helper that runs but sees no keys no longer makes the filter miss keys that it hears. This happens when you type on another computer beside the microphone. During speech it left more of such keys than having no helper at all.
 - The synthesized clicks of the password shield keep one loudness while they cover a field. Before, they followed the loudness of the keys being pressed.
 - Windows: the helper now says ten times a second that it is there. Before, the steps of the Windows clock could make it skip every other turn.
-- macOS: on a busy computer, the helper could report a key up to a tenth of a second too early. Now its time no longer depends on how long the helper takes to look.
 - The manuals explain how to give Discord, Zoom and other apps the filtered sound.
 - Added **Hide keys better while I talk**, off at first. It takes more of each key out of speech and costs some clarity of the voice. All other settings sound as before.
 - The changes to password fields are for Linux only. All of this was run on Linux with OBS 30. On macOS and Windows it was run only by the automatic checks of this release, not by hand.

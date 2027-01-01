@@ -953,16 +953,17 @@ fn inside(library_path: &Path) {
             });
             let levels = bench.levels();
             println!("a helper that hangs after 0.6 s: {}", levels.silence());
-            // The half second is told by the clock, and the sound of this test by its number.
-            if bench.latest < Duration::from_millis(30) && age <= 30 {
-                assert!(levels.sounds(0, 160) && levels.silent(190, 1040) && levels.sounds(1160, 1740));
+            // The half second begins with the last word and is told by the clock, and the sound of this test by its
+            // number, which falls behind the clock on a busy computer: the silence then ends earlier by as much.
+            let behind = bench.latest.as_millis() as i64;
+            println!("its last word was {age} ms old, and the sound was up to {behind} ms late");
+            let until = (1060 - age as i64 - behind).min(1040);
+            if until >= 800 {
+                assert!(levels.sounds(0, 160) && levels.silent(190, until) && levels.sounds(1160, 1740));
                 checked = true;
                 break;
             }
-            println!(
-                "this computer is too busy: {:?} late, the last word {age} ms old",
-                bench.latest
-            );
+            println!("this computer is too busy");
             bench.play(30, tone, |_, _| {});
             bench.take();
         }

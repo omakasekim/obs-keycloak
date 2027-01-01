@@ -1040,22 +1040,34 @@ fn a_key_is_reported_once_with_its_time_however_long_it_is_held() {
     assert!(keys.alive(), "the helper sees no keys here:\n{status}");
     thread::sleep(Duration::from_millis(300));
     let mut cursor = keys.end();
+    let mut moved = Vec::new();
     let mut reports = Vec::new();
-    let mut late = Vec::new();
-    // Down and up, three times, and then down for longer than it takes a key to repeat.
-    for held_ms in [60, 60, 60, 900] {
+    // Down and up, twelve times, and then down for longer than it takes a key to repeat.
+    for held_ms in [60; 12].into_iter().chain([900]) {
         for down in [true, false] {
-            let at = audio_clock_ns();
+            moved.push((audio_clock_ns(), down));
             assert!(press::key(down));
             thread::sleep(Duration::from_millis(if down { held_ms } else { 150 }));
-            while let Some((time, pressed)) = keys.next(&mut cursor) {
-                reports.push(pressed);
-                late.push((time as i64 - at as i64) / 1_000_000);
-            }
+            reports.extend(std::iter::from_fn(|| keys.next(&mut cursor)));
         }
     }
-    println!("keys were reported as {reports:?}, {late:?} ms after they were pressed");
-    assert_eq!(reports, [true, false, true, false, true, false, true, false]);
+    println!(
+        "{} of {} moves of a key were reported",
+        reports.len(),
+        moved.len()
+    );
+    assert!(
+        reports.iter().map(|r| r.1).eq(moved.iter().map(|m| m.1)),
+        "{reports:?} for {moved:?}"
+    );
+    // Each report belongs to its own move: while no filter listens, the helper looks ten times a second, and then the
+    // word of a short press often comes only after the key is up again.
+    let late: Vec<i64> = reports
+        .iter()
+        .zip(&moved)
+        .map(|(report, moved)| (report.0 as i64 - moved.0 as i64) / 1_000_000)
+        .collect();
+    println!("as having moved {late:?} ms after they did");
     // The time is the time of the key, not the time at which the helper happened to look.
     assert!(late.iter().all(|ms| (-5..=60).contains(ms)), "{late:?}");
     assert!(memory.segment().shield.is_typing_recent(current_time_ms(), 2000));
