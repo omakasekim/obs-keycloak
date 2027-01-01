@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="488" viewBox="0 0 940 488" role="img">
+<title>Keyboard-only peak reduction by processor and recording source</title>
+<rect width="940" height="488" fill="#f7f9fc"/>
+<g font-family="system-ui, sans-serif" font-size="16" fill="#182b40">
+<text x="27" y="41" font-weight="bold" font-size="24">Keyboard peak reduction (dB)</text>
+<text x="27" y="70">Median per batch · Higher means a quieter peak · Sound detection only</text>
+<text x="28" y="144">0.2.0</text>
+<text x="28" y="186">RNNoise</text>
+<text x="28" y="228">Draft · Balanced</text>
+<text x="28" y="270">Fork* · Balanced</text>
+<text x="28" y="312">Light</text>
+<rect x="18" y="328" width="902" height="39" fill="#e2edf6"/>
+<text x="28" y="354">Balanced</text>
+<text x="28" y="396">Maximum privacy</text>
+<text x="210" y="108" font-weight="bold" fill="#176e80">Archive · 500 clips</text>
+<rect x="210" y="130" width="28.45" height="16" fill="#176e80"/>
+<text x="247.45" y="144">2.76</text>
+<rect x="210" y="172" width="11.85" height="16" fill="#176e80"/>
+<text x="230.85" y="186">1.15</text>
+<rect x="210" y="214" width="111.32" height="16" fill="#176e80"/>
+<text x="330.32" y="228">10.80</text>
+<rect x="210" y="256" width="119.77" height="16" fill="#176e80"/>
+<text x="338.77" y="270">11.62</text>
+<rect x="210" y="298" width="35.77" height="16" fill="#176e80"/>
+<text x="254.77" y="312">3.47</text>
+<rect x="210" y="340" width="38.34" height="16" fill="#176e80"/>
+<text x="257.34" y="354">3.72</text>
+<rect x="210" y="382" width="40.72" height="16" fill="#176e80"/>
+<text x="259.72" y="396">3.95</text>
+<text x="568" y="108" font-weight="bold" fill="#5744aa">Phone · 36 recordings</text>
+<rect x="568" y="130" width="80.09" height="16" fill="#5744aa"/>
+<text x="657.09" y="144">7.77</text>
+<rect x="568" y="172" width="258.00" height="16" fill="#5744aa"/>
+<text x="835.00" y="186">25.03</text>
+<rect x="568" y="214" width="140.39" height="16" fill="#5744aa"/>
+<text x="717.39" y="228">13.62</text>
+<rect x="568" y="256" width="168.74" height="16" fill="#5744aa"/>
+<text x="745.74" y="270">16.37</text>
+<rect x="568" y="298" width="97.30" height="16" fill="#5744aa"/>
+<text x="674.30" y="312">9.44</text>
+<rect x="568" y="340" width="70.61" height="16" fill="#5744aa"/>
+<text x="647.61" y="354">6.85</text>
+<rect x="568" y="382" width="79.88" height="16" fill="#5744aa"/>
+<text x="656.88" y="396">7.75</text>
+<text x="27" y="445" font-size="15">* Reconstructed fork. No timing helper or password shield in these runs.</text>
+<text x="27" y="468" font-size="15">Peak reduction does not measure speech quality or confidentiality.</text>
+</g></svg>

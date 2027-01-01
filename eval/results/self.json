@@ -1,0 +1,80 @@
+{
+  "batches": 1,
+  "median": {
+    "0.2.0": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 99.84,
+      "speech_projection_pct": 99.56
+    },
+    "rnnoise": {
+      "peak_reduction_db": 4.73,
+      "speech_only_rms_pct": 100.37,
+      "speech_projection_pct": 99.44
+    },
+    "draft-light": {
+      "peak_reduction_db": 3.63,
+      "speech_only_rms_pct": 93.13,
+      "speech_projection_pct": 93.47
+    },
+    "draft-balanced": {
+      "peak_reduction_db": 14.98,
+      "speech_only_rms_pct": 73.45,
+      "speech_projection_pct": 69.99
+    },
+    "draft-max": {
+      "peak_reduction_db": 25.8,
+      "speech_only_rms_pct": 89.31,
+      "speech_projection_pct": 89.77
+    },
+    "fork-light": {
+      "peak_reduction_db": 6.03,
+      "speech_only_rms_pct": 82.29,
+      "speech_projection_pct": 80.18
+    },
+    "fork-balanced": {
+      "peak_reduction_db": 16.53,
+      "speech_only_rms_pct": 71.16,
+      "speech_projection_pct": 69.19
+    },
+    "fork-max": {
+      "peak_reduction_db": 24.02,
+      "speech_only_rms_pct": 88.58,
+      "speech_projection_pct": 89.14
+    },
+    "draft-hardmute": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 0.0,
+      "speech_projection_pct": 0.0
+    },
+    "draft-decoy": {
+      "peak_reduction_db": 10.63,
+      "speech_only_rms_pct": 12.09,
+      "speech_projection_pct": -0.01
+    },
+    "light": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 99.95,
+      "speech_projection_pct": 99.55
+    },
+    "balanced": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 99.9,
+      "speech_projection_pct": 99.54
+    },
+    "maximum": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 99.52,
+      "speech_projection_pct": 99.51
+    },
+    "mute": {
+      "peak_reduction_db": 82.35,
+      "speech_only_rms_pct": 0.0,
+      "speech_projection_pct": 0.0
+    },
+    "decoy": {
+      "peak_reduction_db": 1.44,
+      "speech_only_rms_pct": 7.23,
+      "speech_projection_pct": 0.02
+    }
+  }
+}

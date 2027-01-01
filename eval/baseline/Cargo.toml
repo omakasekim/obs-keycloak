@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "kc-baseline"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license-file = "../../LICENSE"
+
+[[bin]]
+name = "kc-baseline"
+path = "src/main.rs"
+
+[dependencies]
+keycloak-dsp = { path = "draft" }
+nnnoiseless = { version = "0.5.2", default-features = false }
+hound = "3.5"
+
+[profile.release]
+debug = false

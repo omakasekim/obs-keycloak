@@ -1,0 +1,9 @@
+[package]
+name = "keycloak-dsp"
+version = "0.2.0"
+edition = "2021"
+license-file = "../../../LICENSE"
+publish = false
+
+[dependencies]
+nnnoiseless = { version = "0.5.2", default-features = false }

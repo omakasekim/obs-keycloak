@@ -42,10 +42,18 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends obs-studio libobs0t64 libobs-dev shellcheck \
-            xvfb xauth xdotool dbus dbus-x11 at-spi2-core libatspi2.0-0 python3-gi gir1.2-gtk-3.0
+            xvfb xauth xdotool dbus dbus-x11 at-spi2-core libatspi2.0-0 python3-gi gir1.2-gtk-3.0 python3-numpy
       - run: scripts/check.sh
       - run: shellcheck install.sh packaging/linux/*.sh packaging/macos/*.sh scripts/*.sh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Offline audio comparisons
+        run: |
+          cargo fmt --manifest-path eval/baseline/Cargo.toml --all --check
+          cargo clippy --manifest-path eval/baseline/Cargo.toml --workspace --all-targets --locked -- -D warnings
+          cargo test --manifest-path eval/baseline/Cargo.toml --workspace --locked
+          cargo build --manifest-path eval/baseline/Cargo.toml --release --locked
+          cargo build --release --locked -p keycloak-dsp --example process_wav
+          /usr/bin/python3 eval/hf_benchmark.py --self-test --json-out "$RUNNER_TEMP/self.json"
       - name: The oldest compiler that is promised
         run: cargo +1.86.0 check --workspace --locked --target-dir target/oldest
       - name: Tests, with real keys, a real password field and the real OBS

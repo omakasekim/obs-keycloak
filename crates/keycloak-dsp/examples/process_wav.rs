@@ -1,7 +1,8 @@
 //! Runs a recording through KeyCloak: `process_wav [options] input.wav output.wav`
 
 use keycloak_dsp::{
-    Engine, HybridBase, Mode, Params, SharedParams, TriggerBus, TriggerSource, LONGEST_DELAY_MS, MAX_CHANNELS,
+    Engine, HybridBase, Mode, Params, SharedParams, ShieldMode, TriggerBus, TriggerSource, LONGEST_DELAY_MS,
+    MAX_CHANNELS,
 };
 use std::{error::Error, hash::BuildHasher, process::ExitCode};
 
@@ -16,14 +17,16 @@ usage: process_wav [options] input.wav output.wav
   --decoys X           0 to 1, for the hybrid modes (default 0.3)
   --click DB           loudness of the artificial click, -60 to -6 (default -30)
   --lookahead MS       15 to 400 (default 250)
+  --shield MODE        simulate continuous password focus (mute or decoy, 30 s limit)
   --seed N             the same random numbers every time
   --keep-delay         leave the delay in; otherwise it is cut off, so both files line up
 
-A recording holds no reports from keycloak-hook: keystrokes are found by ear alone, so what OBS does with the
+A recording holds no reports from keycloak-sentinel: keystrokes are found by ear alone, so what OBS does with the
 hook running is better than this.";
 
 struct Options {
     params: Params,
+    shield: ShieldMode,
     seed: u64,
     keep_delay: bool,
     files: Vec<String>,
@@ -38,6 +41,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, Box<dyn Er
     let seed = std::hash::RandomState::new().hash_one(0);
     let mut o = Options {
         params,
+        shield: ShieldMode::Normal,
         seed,
         keep_delay: false,
         files: Vec::new(),
@@ -78,6 +82,14 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, Box<dyn Er
             "--decoys" => o.params.decoy_rate = number(0.0, 1.0)?,
             "--click" => o.params.click_db = number(-60.0, -6.0)?,
             "--lookahead" => o.params.lookahead_ms = number(15.0, LONGEST_DELAY_MS)?,
+            "--shield" => {
+                o.params.shield_whole = true;
+                o.shield = match value.as_str() {
+                    "mute" => ShieldMode::HardMute,
+                    "decoy" => ShieldMode::DecoyFlood,
+                    _ => return Err("expected mute or decoy".into()),
+                };
+            }
             "--seed" => {
                 o.seed = value
                     .parse()
@@ -138,6 +150,7 @@ fn work() -> Result<(), Box<dyn Error>> {
     while at < long + delay {
         let to = (at + 1024).min(long + delay);
         let mut block: Vec<&mut [f32]> = planes.iter_mut().map(|p| &mut p[at..to]).collect();
+        engine.set_helper(o.shield != ShieldMode::Normal, o.shield);
         engine.process_block(&mut block, &shared, &bus, 0);
         at = to;
     }
