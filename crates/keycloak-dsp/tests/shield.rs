@@ -293,3 +293,57 @@ fn a_field_that_keeps_the_keyboard_for_too_long_gives_the_microphone_back() {
     let back = 32 * second + delay;
     assert!(out[back..] == signal[back - delay..signal.len() - delay]);
 }
+
+#[test]
+fn digital_silence_ends_on_sound_focus_or_a_report() {
+    for (mode, keys) in [
+        (ShieldMode::Normal, None),
+        (ShieldMode::HardMute, Some(&[96000usize][..])),
+        (ShieldMode::DecoyFlood, None),
+    ] {
+        let scene = Scene {
+            rate: 48000,
+            channels: 2,
+            focus: 96000..144000,
+            mode,
+            keys,
+        };
+        let mut input = vec![0.0; 240000];
+        input[96000..].fill(0.25);
+        let out = scene.play(bypassed(), &input);
+        match mode {
+            ShieldMode::Normal => assert_eq!(&out[12000..], &input[..228000]),
+            ShieldMode::HardMute => assert!(out[108000..110000].iter().all(|&x| x == 0.0)),
+            ShieldMode::DecoyFlood => {
+                assert!(out[108000..145000].iter().any(|&x| x != 0.0));
+                assert!(!out[108000..145000].contains(&0.25));
+            }
+        }
+        assert_eq!(out[228000], 0.25);
+    }
+}
+
+#[test]
+fn a_lost_helper_cancels_the_extra_hold_after_a_key() {
+    for mode in [ShieldMode::HardMute, ShieldMode::DecoyFlood] {
+        let mut engine = Engine::new(48000, 1, 7);
+        let shared = SharedParams::new(bypassed());
+        let bus = TriggerBus::new();
+        bus.set_alive(true);
+        for i in 0..160 {
+            let time = i * 10_000_000;
+            engine.set_helper(i < 100, if i < 100 { mode } else { ShieldMode::Normal });
+            if i == 50 {
+                bus.push(time, true);
+            }
+            let mut audio = [0.25; BLOCK];
+            engine.process_block(&mut [&mut audio], &shared, &bus, time);
+            if (75..125).contains(&i) {
+                assert!(!audio.contains(&0.25));
+            }
+            if i >= 126 {
+                assert_eq!(audio, [0.25; BLOCK]);
+            }
+        }
+    }
+}

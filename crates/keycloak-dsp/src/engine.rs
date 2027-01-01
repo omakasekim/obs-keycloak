@@ -80,6 +80,7 @@ pub struct Engine {
     alive: bool,
     /// Number of the next input sample.
     now: i64,
+    quiet_frames: usize,
     cursor: Option<u64>,
     covers: [Option<Cover>; 32],
     /// How far the repaired signal is faded in, 0 to 1.
@@ -133,6 +134,7 @@ impl Engine {
             params,
             alive: false,
             now: 0,
+            quiet_frames: 0,
             cursor: None,
             covers: [None; 32],
             gate: 0.0,
@@ -156,6 +158,9 @@ impl Engine {
     /// password is being typed. Without a call, it counts as there, and no password is typed.
     pub fn set_helper(&mut self, there: bool, shield: ShieldMode) {
         self.helper = there;
+        if !there && shield == ShieldMode::Normal {
+            self.shield.helper_lost(self.now);
+        }
         self.shield.tell(shield);
     }
 
@@ -180,6 +185,7 @@ impl Engine {
             c.key.clear();
             c.past.clear();
         }
+        self.quiet_frames = 0;
         self.detector.clear();
         self.repair.clear();
         self.player.clear();
@@ -237,7 +243,28 @@ impl Engine {
         let out = self.now - self.delay as i64;
         self.shield
             .block(self.now, frames, out, &self.params, whole, &mut self.rng);
+        let previous = self.cursor;
         self.read_bus(bus, time_ns, frames);
+        // Only exact digital silence can be left in place. Drain the delay, repair frames and
+        // fades first. Read reports and focus on every block, including the first non-silent one.
+        if self.params.mode == Mode::Mute
+            && !self.params.test
+            && self.change == 0
+            && previous == self.cursor
+            && self.shield.idle(out)
+            && self.covers.iter().all(Option::is_none)
+            && planes.len() == self.channels.len()
+            && planes.iter().all(|p| p.iter().all(|&x| x == 0.0))
+        {
+            if self.quiet_frames >= self.samples(800.0) as usize && !self.repair.busy() && self.tail == 0 {
+                self.now += frames as i64;
+                self.loudness *= libm::powf(1.0 - 0.2 / self.rate, frames as f32);
+                return;
+            }
+            self.quiet_frames = self.quiet_frames.saturating_add(frames);
+        } else {
+            self.quiet_frames = 0;
+        }
         // A channel nobody prepared for must not pass by uncovered.
         for plane in planes.iter_mut().skip(self.channels.len()) {
             plane.fill(0.0);

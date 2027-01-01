@@ -88,3 +88,60 @@ fn the_audio_path_never_touches_the_heap() {
     engine.reset();
     assert_eq!(TOUCHED.get() - before, 0, "in {blocks} blocks");
 }
+
+/// Run with --release -- --nocapture on a quiet machine. Scheduling delays are included.
+#[test]
+#[ignore = "wall clock benchmark"]
+fn block_budget() {
+    use keycloak_dsp::ProtectionPreset::{Balanced, MaximumPrivacy};
+    use ShieldMode::{DecoyFlood, HardMute, Normal};
+    for (label, preset, mode) in [
+        ("silence", Balanced, Normal),
+        ("balanced", Balanced, Normal),
+        ("maximum", MaximumPrivacy, Normal),
+        ("mute", Balanced, HardMute),
+        ("decoy", Balanced, DecoyFlood),
+    ] {
+        let mut engine = Engine::new(48_000, 2, 1);
+        let params = SharedParams::new(preset.apply(Params {
+            shield_whole: true,
+            sensitivity: preset.values().unwrap().2,
+            ..Params::default()
+        }));
+        let bus = TriggerBus::new();
+        bus.set_alive(true);
+        let mut times = vec![0u128; 10_000];
+        let before = TOUCHED.get();
+        for (i, elapsed) in times.iter_mut().enumerate() {
+            let time = 1_000_000_000 + i as u64 * 10_000_000;
+            let mut left = [0.0; 480];
+            if label != "silence" {
+                if i % 23 == 0 {
+                    bus.push(time, true);
+                }
+                for (j, x) in left.iter_mut().enumerate() {
+                    *x = 0.1 * (std::f32::consts::TAU * j as f32 / 240.0).sin();
+                }
+                if i % 23 == 0 {
+                    left[3] += 0.6;
+                }
+            }
+            let mut right = left;
+            // Release focus periodically so the stuck-field timeout never ends a run.
+            engine.set_helper(true, if i % 2000 < 1950 { mode } else { Normal });
+            let start = std::time::Instant::now();
+            engine.process_block(&mut [&mut left, &mut right], &params, &bus, time);
+            *elapsed = start.elapsed().as_nanos();
+            std::hint::black_box((left, right));
+        }
+        let touches = TOUCHED.get() - before;
+        assert_eq!(touches, 0);
+        times.sort_unstable();
+        println!(
+            "{label}: heap={touches} p50/p99/max (us) {:.2}/{:.2}/{:.2}",
+            times[4999] as f64 / 1000.,
+            times[9899] as f64 / 1000.,
+            times[9999] as f64 / 1000.
+        );
+    }
+}

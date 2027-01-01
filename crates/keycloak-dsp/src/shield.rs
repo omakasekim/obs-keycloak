@@ -139,6 +139,16 @@ impl Shield {
         (1.0 - covered, covered * self.decoys.next_sample())
     }
 
+    // Drop any remaining randomized hold when the heartbeat expires. Keep covering
+    // audio already buffered before expiry, then use the usual release ramp.
+    pub fn helper_lost(&mut self, now: i64) {
+        self.to = self.to.min(now);
+    }
+
+    pub fn idle(&self, out: i64) -> bool {
+        self.since.is_none() && !self.sounding && out > self.to + self.ramp.samples() as i64
+    }
+
     pub fn clear(&mut self) {
         self.since = None;
         (self.from, self.to) = (NEVER, NEVER);
