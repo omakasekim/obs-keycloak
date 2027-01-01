@@ -1,14 +1,20 @@
 [package]
 name = "keycloak-hook"
-description = "Tells KeyCloak that a key was pressed, never which one"
+description = "Notices that a key of this computer moved, and when: never which one"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+keycloak-ipc = { path = "../keycloak-ipc" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -20,9 +26,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-core-foundation = "0.10"
+# The tests press a key that no keyboard has.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 core-graphics = "0.25"
-
-[target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse"] }

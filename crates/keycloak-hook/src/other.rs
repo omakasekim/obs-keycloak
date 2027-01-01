@@ -1,12 +1,25 @@
-//! OBS runs on more systems than this program: there the ear of the filter works alone.
+//! OBS runs on more systems than this program knows: there the ear of the filter works alone.
 
-const MISSING: &str =
-    "this program is made for Windows and macOS; on other systems let the filter use the ear only";
+use keycloak_ipc::ShmPulseWriter;
+use std::time::Duration;
 
-pub fn check() -> Result<String, String> {
-    Err(MISSING.into())
-}
+pub struct Watcher;
 
-pub fn run(_: crate::Sender) -> Result<(), String> {
-    Err(MISSING.into())
+impl Watcher {
+    pub fn new(out: ShmPulseWriter) -> Self {
+        out.set_keys_seen(false);
+        Self
+    }
+
+    pub fn turn(&mut self) -> Duration {
+        Duration::from_secs(1)
+    }
+
+    pub fn sees_keys(&self) -> bool {
+        false
+    }
+
+    pub fn how(&self) -> &'static str {
+        "not on this system: the filter finds them by ear"
+    }
 }
