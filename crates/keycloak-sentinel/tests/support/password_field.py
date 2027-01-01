@@ -2,7 +2,8 @@
 """A window with a field for a password and a field for anything else, for the tests of the helper on Linux.
 
 It reads from its input which of the two is to have the keyboard ("password" or "plain", one to a line), and
-answers with the same word once the field has it. It ends when its input does.
+answers with the same word once the field has it. "login" opens another window, whose password field has the keyboard
+from the start, and "done" closes it. It ends when its input does.
 """
 import sys
 import threading
@@ -31,8 +32,34 @@ def main():
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
     fields = {"plain": plain, "password": password}
+    opened = []
+
+    def has_keyboard(word, where, field):
+        where.present_with_time(Gdk.CURRENT_TIME)
+        if field.is_focus() and where.is_active():
+            return say(word)
+        return True
+
+    def login():
+        where = Gtk.Window(title="KeyCloak test, log in")
+        field = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD)
+        where.add(field)
+        field.grab_focus()
+        where.show_all()
+        opened.append(where)
+        GLib.timeout_add(20, has_keyboard, "login", where, field)
+        return False
+
+    def done():
+        opened.pop().destroy()
+        GLib.timeout_add(20, has_keyboard, "done", window, window.get_focus())
+        return False
 
     def obey(word):
+        if word == "login":
+            return login()
+        if word == "done":
+            return done()
         field = fields.get(word)
         if field is None:
             return say(f"unknown: {word}")

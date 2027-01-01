@@ -519,11 +519,32 @@ mod password {
                 eprintln!("SKIPPED: this test opens a window with a password field. KEYCLOAK_PASSWORD_FIELD=1 allows it.");
                 return None;
             }
+            let mut desk = Self::run("password_field.py");
+            desk.hears("ready");
+            Some(desk)
+        }
+
+        /// A window of GTK 4 that opens with the keyboard in its password field. None if there is no GTK 4 here.
+        pub fn open_gtk4() -> Option<Self> {
+            if std::env::var("KEYCLOAK_PASSWORD_FIELD").as_deref() != Ok("1") {
+                eprintln!("SKIPPED: this test opens a window with a password field. KEYCLOAK_PASSWORD_FIELD=1 allows it.");
+                return None;
+            }
+            let desk = Self::run("login_gtk4.py");
+            match desk.from.recv_timeout(Duration::from_secs(30)).as_deref() {
+                Ok("login") => Some(desk),
+                Ok("missing") => {
+                    eprintln!("NOT CHECKED: there is no GTK 4 for Python here.");
+                    None
+                }
+                said => panic!("the window of GTK 4: {said:?}"),
+            }
+        }
+
+        fn run(program: &str) -> Self {
+            let support = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support");
             let mut window = Command::new("python3")
-                .arg(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/tests/support/password_field.py"
-                ))
+                .arg(std::path::Path::new(support).join(program))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
@@ -537,9 +558,7 @@ mod password {
                     }
                 }
             });
-            let mut desk = Self { window, to, from };
-            desk.hears("ready");
-            Some(desk)
+            Self { window, to, from }
         }
 
         fn hears(&mut self, word: &str) {
@@ -557,6 +576,20 @@ mod password {
         pub fn focus(&mut self) -> Option<Field<'_>> {
             self.give("password");
             Some(Field(self))
+        }
+
+        /// Another window opens, and its password field has the keyboard from the start.
+        pub fn log_in(&mut self) {
+            self.give("login");
+        }
+
+        pub fn logged_in(&mut self) {
+            self.give("done");
+        }
+
+        /// The program ends without a word to anybody.
+        pub fn kill(mut self) {
+            self.window.kill().unwrap();
         }
     }
 
@@ -837,6 +870,81 @@ fn a_password_field_turns_the_shield_on_and_a_quarter_of_a_second_after_it_off()
         };
         assert!(said.contains(on), "{said}");
     }
+}
+
+/// What programs do besides giving the keyboard from one of their fields to another.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_password_field_is_noticed_however_it_gets_the_keyboard_and_never_outlives_its_program() {
+    let _alone = alone("pass");
+    let Some(mut desk) = password::Desk::open() else {
+        return;
+    };
+    let mut helper = Running::start(&["--verbose"]);
+    let memory = memory();
+    let shield = &memory.segment().shield;
+    let now = || shield.read_active_mode(current_time_ms());
+    let _listener = Listener::new();
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(now(), ShieldMode::Normal);
+
+    desk.log_in();
+    wait_for("the shield in a window that opens", || {
+        now() == ShieldMode::HardMute
+    });
+    desk.logged_in();
+    wait_for("the microphone after that window", || now() == ShieldMode::Normal);
+
+    // The helper comes when the keyboard is there already.
+    helper.kill();
+    let field = desk.focus().expect("as before");
+    let mut helper = Running::start(&["--verbose"]);
+    wait_for("the shield of a helper that comes late", || {
+        now() == ShieldMode::HardMute
+    });
+    // It stays for as long as the field has the keyboard, however often the program is asked.
+    for _ in 0..30 {
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(now(), ShieldMode::HardMute);
+    }
+    drop(field);
+    wait_for("the microphone", || now() == ShieldMode::Normal);
+
+    let field = desk.focus().expect("as before");
+    wait_for("the shield", || now() == ShieldMode::HardMute);
+    std::mem::forget(field);
+    desk.kill();
+    let killed = Instant::now();
+    wait_for("the microphone after the program has ended", || {
+        now() == ShieldMode::Normal
+    });
+    let back = killed.elapsed().as_millis();
+    println!(
+        "the program was killed while a password was typed, and the microphone was back after {back} ms"
+    );
+    assert!(back <= 2000, "{back} ms");
+    let _ = helper.id();
+    stop();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_window_of_gtk_4_that_opens_with_a_password_field_is_noticed() {
+    let _alone = alone("pass");
+    let mut helper = Running::start(&["--verbose"]);
+    let memory = memory();
+    let shield = &memory.segment().shield;
+    let now = || shield.read_active_mode(current_time_ms());
+    let _listener = Listener::new();
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(now(), ShieldMode::Normal);
+    if let Some(window) = password::Desk::open_gtk4() {
+        wait_for("the shield", || now() == ShieldMode::HardMute);
+        drop(window);
+        wait_for("the microphone", || now() == ShieldMode::Normal);
+    }
+    let _ = helper.id();
+    stop();
 }
 
 #[test]
