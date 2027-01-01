@@ -1,5 +1,15 @@
 # Changes
 
+## 1.0.0 (2027-01-01)
+
+- Added Linux packages for x86_64 and aarch64, Windows setup and portable installation, and a universal macOS package. The macOS and Linux install script checks downloaded archives against the release checksums.
+- Added Light, Balanced, Maximum privacy and Custom presets. Existing filter settings can carry over as Custom. The settings window shows helper status and a five-second password shield test.
+- OBS starts `keycloak-sentinel` when needed. It replaces the standalone helper and shares key timing and field status locally. On Wayland, the filter uses sound detection for keys.
+- The password shield can mute the filtered microphone or replace it with synthesized clicks. It depends on the application and OS reporting the field. Compare mode keeps the shield enabled. The full filter bypass disables it.
+- Shield transitions use a 5 ms fade. If the helper heartbeat expires, the filter drops the extra hold after a key and finishes covering audio already buffered. Sustained digital silence skips processing once the delay and fades have drained.
+- Detect Low Latency Audio Buffering on OBS 30 and 31.0. This mode can leave audio behind the video.
+- Added illustrated [English](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/README.md) and [Korean](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/README.ko.md) manuals, a block timing test and [offline audio comparisons](https://github.com/omakasekim/obs-keycloak/blob/v1.0.0/eval/README.md).
+
 ## 0.2.0 (2026-12-28)
 
 - **A package for Windows on ARM**, for the ARM version of OBS Studio (31.1 and later). For Intel and AMD there is the same one
