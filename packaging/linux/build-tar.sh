@@ -27,6 +27,8 @@ install -m 755 "$built/keycloak-sentinel" "$plugin/bin/64bit/keycloak-sentinel"
 install -m 644 data/locale/*.ini "$plugin/data/locale/"
 install -m 644 LICENSE THIRD-PARTY-NOTICES.txt "$plugin/data/"
 install -m 644 LICENSE THIRD-PARTY-NOTICES.txt README.md README.ko.md packaging/linux/keycloak-sentinel.service "$out/"
+mkdir -p "$out/docs/img"
+cp docs/img/en-US.png docs/img/ko-KR.png "$out/docs/img/"
 install -m 755 install.sh "$out/"
 
 for program in "$plugin/bin/64bit/obs-keycloak.so" "$plugin/bin/64bit/keycloak-sentinel"; do

@@ -55,6 +55,8 @@ Copy-Item "$built\$target\release\keycloak-sentinel.exe" "$plugin\bin\64bit\keyc
 Copy-Item data\locale\*.ini "$plugin\data\locale"
 Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "$plugin\data"
 Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt, README.md, README.ko.md $out
+New-Item -ItemType Directory -Force "$out\docs\img" | Out-Null
+Copy-Item docs\img\en-US.png, docs\img\ko-KR.png "$out\docs\img"
 Copy-Item packaging\windows\install-portable.ps1, packaging\windows\install.cmd, packaging\windows\uninstall.cmd $out
 
 # Both files are really for this processor: the header of a program says so.

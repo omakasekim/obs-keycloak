@@ -4,6 +4,7 @@
 #   packaging/macos/build-pkg.sh          for Apple silicon and Intel: a .zip and a .pkg
 #   packaging/macos/build-pkg.sh --host   only for this computer's processor
 #
+# For rustup toolchains, install llvm-tools-preview so rust-objcopy can strip both slices.
 # The .pkg installs into the home folder of whoever opens it, which needs no password.
 #
 # Apple silicon runs nothing without a signature. Without the variables below the programs get one that says nothing
@@ -97,6 +98,8 @@ done
 
 # The .zip: the plugin, and the script that puts it where OBS finds it.
 cp LICENSE THIRD-PARTY-NOTICES.txt README.md README.ko.md install.sh "$out/"
+mkdir -p "$out/docs/img"
+cp docs/img/en-US.png docs/img/ko-KR.png "$out/docs/img/"
 zip=obs-keycloak-$version-$name.zip
 rm -f "dist/$zip"
 (cd "$out" && zip -qry -X "../$zip" .)
