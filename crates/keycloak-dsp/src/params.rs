@@ -48,6 +48,9 @@ pub struct Params {
     pub lookahead_ms: f32,
     /// Loudness of the artificial click, as its peak in dBFS: -60 to -6.
     pub click_db: f32,
+    /// While someone speaks, less of a key has to rise above the voice for it to be taken out. It hides loud keys better
+    /// and costs a little of the voice.
+    pub strict: bool,
     /// The signal only delayed, otherwise untouched.
     pub bypass: bool,
     /// Acts as if a key were pressed twice a second.
@@ -71,6 +74,7 @@ impl Default for Params {
             decoy_rate: 0.3,
             lookahead_ms: 250.0,
             click_db: -30.0,
+            strict: false,
             bypass: false,
             test: false,
             shield: true,
@@ -107,6 +111,7 @@ pub struct SharedParams {
     decoy_rate: AtomicU32,
     lookahead_ms: AtomicU32,
     click_db: AtomicU32,
+    strict: AtomicBool,
     bypass: AtomicBool,
     test: AtomicBool,
     shield: AtomicBool,
@@ -127,6 +132,7 @@ impl SharedParams {
             decoy_rate: float(p.decoy_rate),
             lookahead_ms: float(p.lookahead_ms),
             click_db: float(p.click_db),
+            strict: AtomicBool::new(p.strict),
             bypass: AtomicBool::new(p.bypass),
             test: AtomicBool::new(p.test),
             shield: AtomicBool::new(p.shield),
@@ -145,6 +151,7 @@ impl SharedParams {
         self.decoy_rate.store(p.decoy_rate.to_bits(), Relaxed);
         self.lookahead_ms.store(p.lookahead_ms.to_bits(), Relaxed);
         self.click_db.store(p.click_db.to_bits(), Relaxed);
+        self.strict.store(p.strict, Relaxed);
         self.bypass.store(p.bypass, Relaxed);
         self.test.store(p.test, Relaxed);
         self.shield.store(p.shield, Relaxed);
@@ -175,6 +182,7 @@ impl SharedParams {
             decoy_rate: float(&self.decoy_rate),
             lookahead_ms: float(&self.lookahead_ms),
             click_db: float(&self.click_db),
+            strict: self.strict.load(Relaxed),
             bypass: self.bypass.load(Relaxed),
             test: self.test.load(Relaxed),
             shield: self.shield.load(Relaxed),
@@ -199,6 +207,7 @@ mod tests {
             decoy_rate: -1.0,
             lookahead_ms: 1.0,
             click_db: 20.0,
+            strict: true,
             bypass: true,
             test: true,
             shield: false,

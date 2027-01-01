@@ -17,6 +17,7 @@ usage: process_wav [options] input.wav output.wav
   --decoys X           0 to 1, for the hybrid modes (default 0.3)
   --click DB           loudness of the artificial click, -60 to -6 (default -30)
   --lookahead MS       15 to 400 (default 250)
+  --strict             take more of a key out while someone speaks, at the cost of a little of the voice
   --shield MODE        simulate continuous password focus (mute or decoy, 30 s limit)
   --seed N             the same random numbers every time
   --keep-delay         leave the delay in; otherwise it is cut off, so both files line up
@@ -53,6 +54,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, Box<dyn Er
         }
         if arg == "--keep-delay" {
             o.keep_delay = true;
+            continue;
+        }
+        if arg == "--strict" {
+            o.params.strict = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;

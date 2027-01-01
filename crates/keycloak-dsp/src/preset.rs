@@ -40,7 +40,7 @@ impl ProtectionPreset {
 
     /// The settings of this preset on top of `p`. Every preset takes a key out and puts nothing in its place, which
     /// hides most, and listens to the helper and the ear. What a preset does not decide stays as it is in `p`: the
-    /// sensitivity, the shield for passwords, bypass and test.
+    /// sensitivity, how strict it is beside a voice, the shield for passwords, bypass and test.
     #[must_use]
     pub fn apply(self, p: Params) -> Params {
         let Some((window_ms, lookahead_ms, _)) = self.values() else {
@@ -72,6 +72,7 @@ mod tests {
             sensitivity: 0.9,
             window_ms: 33.0,
             lookahead_ms: 20.0,
+            strict: true,
             bypass: true,
             test: true,
             shield: false,
@@ -88,8 +89,8 @@ mod tests {
             assert_eq!((p.mode, p.source), (Mode::Mute, TriggerSource::Both));
             assert_eq!((p.window_ms, p.lookahead_ms), (window, lookahead));
             assert_eq!(
-                (p.sensitivity, p.bypass, p.test, p.shield),
-                (0.9, true, true, false)
+                (p.sensitivity, p.strict, p.bypass, p.test, p.shield),
+                (0.9, true, true, true, false)
             );
             assert_eq!(p, p.limited());
         }

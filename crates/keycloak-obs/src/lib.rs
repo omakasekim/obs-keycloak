@@ -151,6 +151,7 @@ names! {
     PRESET = c"preset";
     PRESET_SEEN = c"preset_seen";
     SENSITIVITY = c"sensitivity";
+    STRICT = c"strict";
     SHIELD = c"shield";
     BYPASS = c"bypass";
     ADVANCED = c"advanced";
@@ -239,6 +240,7 @@ impl Data {
             decoy_rate: self.float(DECOYS),
             lookahead_ms: self.int(LOOKAHEAD) as f32,
             click_db: self.float(CLICK),
+            strict: self.flag(STRICT),
             bypass: self.flag(BYPASS),
             test: self.flag(TEST),
             shield: self.flag(SHIELD),
@@ -335,6 +337,7 @@ unsafe extern "C" fn get_defaults(settings: *mut Settings) {
     int(PRESET, ProtectionPreset::Balanced as i64);
     int(PRESET_SEEN, ProtectionPreset::Balanced as i64);
     float(SENSITIVITY, p.sensitivity);
+    flag(STRICT, p.strict);
     flag(SHIELD, p.shield);
     flag(BYPASS, p.bypass);
     flag(ADVANCED, false);
@@ -541,6 +544,7 @@ unsafe extern "C" fn get_properties(data: *mut c_void) -> *mut Properties {
         (0.0, 1.0, 0.01),
         c"",
     );
+    flag(STRICT, c"Strict", c"Strict.Help");
     flag(SHIELD, c"Shield", c"Shield.Help");
     flag(BYPASS, c"Bypass", c"Bypass.Help");
     let advanced = flag(ADVANCED, c"Advanced", c"Advanced.Help");

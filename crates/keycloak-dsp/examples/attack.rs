@@ -1,11 +1,12 @@
 //! An acoustic attack, to see what each mode leaves of the keys:
 //! `cargo run --release -p keycloak-dsp --example attack -- [--keys FOLDER] [--voice speech.wav] [--delay MS] [--mode NAME]
-//! [--save FOLDER] [--ear]`
+//! [--save FOLDER] [--ear] [--strict]`
 //!
 //! `--keys` takes real keystrokes: one WAV file per key, each with 25 presses at least 0.3 s apart, such as
 //! "MBPWavs" from https://github.com/JBFH-Dev/Keystroke-Datasets. Without it the keys are made up.
 //! `--voice` takes a recording instead of babble. `--save` writes everything the attacker hears, for other attacks.
-//! `--ear` leaves out the reports from keycloak-hook: the filter finds the keys by ear alone.
+//! `--ear` leaves out the reports from keycloak-hook: the filter finds the keys by ear alone. `--strict` switches on the
+//! setting of that name.
 //!
 //! The attacker knows when each key was pressed. It learns what tells the keys apart (linear discriminant analysis
 //! on loudness by time and frequency) from four fifths of the presses and guesses the last fifth, five times over.
@@ -276,6 +277,7 @@ struct Room<'a> {
     modes: &'a [(Mode, HybridBase, &'static str)],
     save: Option<&'a str>,
     source: TriggerSource,
+    strict: bool,
 }
 
 fn scene(r: &Room, name: &str, loud: f32, talking: bool) -> String {
@@ -340,6 +342,7 @@ fn scene(r: &Room, name: &str, loud: f32, talking: bool) -> String {
             hybrid_base,
             source: r.source,
             lookahead_ms: r.delay,
+            strict: r.strict,
             ..Params::default()
         };
         let mut engine = Engine::new(RATE, 1, 7);
@@ -377,10 +380,15 @@ fn main() {
     let mut dice = Dice(42);
     let (mut keys, mut voice, mut delay) = (None, None, Params::default().lookahead_ms);
     let (mut only, mut save, mut source) = (None, None, TriggerSource::Both);
+    let mut strict = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--ear" {
             source = TriggerSource::Audio;
+            continue;
+        }
+        if arg == "--strict" {
+            strict = true;
             continue;
         }
         let value = args.next().unwrap_or_else(|| panic!("{arg} needs a value"));
@@ -390,7 +398,7 @@ fn main() {
             "--delay" => delay = value.parse().expect("a number after --delay"),
             "--mode" => only = Some(value),
             "--save" => save = Some(value),
-            _ => panic!("usage: attack [--keys FOLDER] [--voice speech.wav] [--delay MS] [--mode NAME] [--save FOLDER] [--ear]"),
+            _ => panic!("usage: attack [--keys FOLDER] [--voice speech.wav] [--delay MS] [--mode NAME] [--save FOLDER] [--ear] [--strict]"),
         }
     }
     let mut presses = keys.map_or_else(|| invented(&mut dice), |folder| recorded(&folder));
@@ -433,6 +441,7 @@ fn main() {
         modes: &modes,
         save: save.as_deref(),
         source,
+        strict,
         presses: &presses,
         keys,
         voice: &voice,

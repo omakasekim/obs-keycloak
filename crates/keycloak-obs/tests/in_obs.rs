@@ -766,7 +766,15 @@ fn inside(library_path: &Path) {
         );
         assert_eq!(
             list(true),
-            ["state", "preset", "sensitivity", "shield", "bypass", "advanced"]
+            [
+                "state",
+                "preset",
+                "sensitivity",
+                "strict",
+                "shield",
+                "bypass",
+                "advanced"
+            ]
         );
         assert_eq!(list(false).len(), 11);
         // The helper of this test is there, and sees no keys.
@@ -790,16 +798,18 @@ fn inside(library_path: &Path) {
             [2, 3, window_ms as i64, lookahead_ms as i64]
         );
         assert!((float(c"sensitivity") - f64::from(sensitivity)).abs() < 1e-6);
-        assert_eq!(shown(), 6);
+        assert_eq!(shown(), 7);
         set_flag(c"advanced", true);
-        assert_eq!(shown(), 17);
+        assert_eq!(shown(), 18);
         set_flag(c"advanced", false);
         // The ear is the user's to set, whatever the preset.
         set_float(c"sensitivity", 0.4);
-        assert_eq!((int(c"preset"), shown()), (2, 6));
+        assert_eq!((int(c"preset"), shown()), (2, 7));
+        set_flag(c"strict", true);
+        assert_eq!((int(c"preset"), shown()), (2, 7));
         // A single setting that is changed makes the settings the user's own, and they are all shown.
         set(c"window_ms", 70);
-        assert_eq!((int(c"preset"), int(c"window_ms"), shown()), (3, 70, 17));
+        assert_eq!((int(c"preset"), int(c"window_ms"), shown()), (3, 70, 18));
         assert_eq!(float(c"sensitivity"), 0.4);
         // And back to what everybody begins with.
         set(c"preset", 1);
@@ -807,7 +817,7 @@ fn inside(library_path: &Path) {
             [int(c"preset"), int(c"window_ms"), int(c"lookahead_ms")],
             [1, 60, 250]
         );
-        assert_eq!((float(c"sensitivity"), shown()), (0.5, 6));
+        assert_eq!((float(c"sensitivity"), shown()), (0.5, 7));
 
         // Settings that were kept from the version before, which had no presets: what was changed there stays, as the
         // user's own. What was not is the preset that everybody begins with.

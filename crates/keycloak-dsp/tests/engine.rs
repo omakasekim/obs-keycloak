@@ -478,6 +478,53 @@ fn a_helper_that_sees_no_keys_does_not_make_the_ear_deaf() {
     assert!(seeing < by_ear + 0.5, "{seeing} dB, by ear {by_ear}");
 }
 
+/// A key that is hardly louder than a voice stays in it. The strict setting leaves far less, and hardly touches the voice
+/// more.
+#[test]
+fn the_strict_setting_leaves_less_of_the_keys_in_a_voice() {
+    let mut dice = Dice(23);
+    let (from, long) = (480_000, 2_880_000);
+    let mut voice: Vec<f32> = (0..long).map(|_| dice.roll(-3e-4, 3e-4)).collect();
+    add(&mut voice, from, &speech(long - from, 5), 0.5);
+    // The first ones, in silence, teach how loud the keyboard is.
+    let presses: Vec<_> = (1..20)
+        .map(|k| k * 24_000)
+        .chain((from + 9600..long - 24_000).step_by(24_000))
+        .collect();
+    let sound = key(&[(700.0, 1.0), (2900.0, 0.7), (4700.0, 0.5)], 10.0);
+    let mut typed = voice.clone();
+    for at in &presses {
+        add(&mut typed, *at, &sound, dice.roll(1.0, 3.0));
+    }
+    let filtered = |strict: bool| {
+        let reports: Vec<_> = presses.iter().map(|at| (*at, true)).collect();
+        let p = Params {
+            strict,
+            ..Params::default()
+        };
+        run_reports(&mut Engine::new(RATE, 1, 1), p.with_helper(), &typed, &reports)[LATENCY..].to_vec()
+    };
+    // How much of the sound of the key is found in what comes out beside the voice, as a share of the key itself.
+    let left = |x: &[f32]| {
+        let same = |at: &usize| {
+            let heard = x[*at..].iter().zip(&voice[*at..]);
+            let same: f32 = heard.zip(&sound).map(|((x, v), k)| (x - v) * k).sum();
+            same / sound.iter().map(|k| k * k).sum::<f32>()
+        };
+        presses[19..].iter().map(same).sum::<f32>() / (presses.len() - 19) as f32
+    };
+    let spoken = |x: &[f32]| snr_db(&voice[from..x.len()], &x[from..]);
+    let (usual, strict) = (filtered(false), filtered(true));
+    let (open, before, after) = (left(&typed), left(&usual), left(&strict));
+    let (voice_before, voice_after) = (spoken(&usual), spoken(&strict));
+    println!("of a key at {open:.3}, {before:.3} is left, strict {after:.3}; the voice at {voice_before:.1} dB, strict {voice_after:.1} dB");
+    assert!(after.abs() < 0.5 * before, "{after}, usually {before}");
+    assert!(
+        voice_after > voice_before - 3.0,
+        "{voice_after} dB, usually {voice_before}"
+    );
+}
+
 #[test]
 fn a_key_on_its_way_stays_covered_when_the_filter_is_bypassed() {
     let (mut dice, noise) = (Dice(5), 3e-4);

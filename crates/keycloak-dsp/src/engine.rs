@@ -223,6 +223,7 @@ impl Engine {
         if p.click_db != self.params.click_db {
             self.click = level_of(&p);
         }
+        self.repair.set_strict(p.strict);
         let delay = delay_of(self.rate, &p);
         if delay != self.next_delay && self.change == 0 {
             // Fade out, wait until the frames fit together again, fade in.

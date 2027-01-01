@@ -40,6 +40,9 @@ const RISEN: (f32, f32) = (2.0, 3.0);
 /// And what is this much louder than keys are at that moment is no key after all. Only while someone speaks: in
 /// silence everything is replaced, however loud.
 const NO_KEY: (f32, f32) = (16.0, 32.0);
+/// The same two limits for whoever would rather lose a little of the voice than let a key through.
+const STRICT_RISEN: (f32, f32) = (1.0, 1.5);
+const STRICT_NO_KEY: (f32, f32) = (64.0, 128.0);
 /// Keys are loud for moments only, a voice holds on: what stays for so many looks in a row, 64 ms, this much louder
 /// than even hard keys are in their softest moment meanwhile, is a voice.
 const SURELY_VOICE: f32 = 3.0;
@@ -135,6 +138,8 @@ pub struct Repair {
     piece: usize,
     hold: i64,
     rise: f32,
+    /// See [`STRICT_RISEN`].
+    strict: bool,
     /// Less than this in a band is digital silence.
     mute: f32,
     /// No room is softer than the first number, and more than the second one is no noise of a room.
@@ -298,6 +303,7 @@ impl Repair {
             hold: samples(HOLD_MS) as i64,
             // 3 dB per second.
             rise: libm::powf(10.0, 0.3 * hop as f32 / rate),
+            strict: false,
             // Noise of -110 dBFS.
             mute: 1e-11 * size as f32 / 2.0,
             // Of -85 and of -50 dBFS.
@@ -326,6 +332,11 @@ impl Repair {
             busy: 0,
             sides: (0..channels).map(|_| side()).collect(),
         }
+    }
+
+    /// Whether keys are taken out at the cost of a little of the voice.
+    pub fn set_strict(&mut self, strict: bool) {
+        self.strict = strict;
     }
 
     /// Moves on by one sample. True when the next frame is due.
@@ -941,6 +952,11 @@ impl Repair {
                 rise[b] = rise[b].max(self.level(f) - VISIBLE * side.loudest(b, f, both));
             }
         }
+        let (risen, no_key) = if self.strict {
+            (STRICT_RISEN, STRICT_NO_KEY)
+        } else {
+            (RISEN, NO_KEY)
+        };
         // The first and the last frame of the gap, and those beside them.
         let frames = |samples: i64| ((samples - 1).max(0) as usize / self.hop).min(ENDS.len());
         let (first, last) = (frames(start + size as i64 - self.gap_from), frames(to - start));
@@ -964,9 +980,9 @@ impl Repair {
                 let mut part = 1.0;
                 // While the keyboard is not known, only what sticks out of a voice can be told from it.
                 if speaking && (voiced[b] || known.is_some()) {
-                    part -= ramp(share, NO_KEY);
+                    part -= ramp(share, no_key);
                     if voiced[b] {
-                        part *= ramp(there / side.loudest(b, f, both).max(1e-12), RISEN);
+                        part *= ramp(there / side.loudest(b, f, both).max(1e-12), risen);
                     }
                 }
                 if part == 0.0 {
