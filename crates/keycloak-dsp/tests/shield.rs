@@ -347,3 +347,49 @@ fn a_lost_helper_cancels_the_extra_hold_after_a_key() {
         }
     }
 }
+
+/// A listener who knows the invented keystrokes must not hear the real ones in them, not even by how loud they are.
+#[test]
+fn invented_keystrokes_say_nothing_about_the_real_ones() {
+    let (rate, delay) = (48_000usize, 12_000);
+    let sound = key(&[(900.0, 1.0), (3200.0, 0.8), (5400.0, 0.5)], 12.0);
+    // The same three keys before the field has the keyboard, and then another password each time.
+    let typed = |password: &[(usize, f32)]| {
+        let mut signal: Vec<f32> = (0..9 * rate)
+            .map(|i| 1e-4 * ((i * 7919 % 1000) as f32 / 500.0 - 1.0))
+            .collect();
+        let before = [(rate / 2, 0.3), (rate, 0.3), (3 * rate / 2, 0.3)];
+        for (at, loud) in before.iter().chain(password) {
+            common::add(&mut signal, *at, &sound, *loud);
+        }
+        signal
+    };
+    let focus = 300 * BLOCK..700 * BLOCK;
+    for keys in [None, Some(&[][..])] {
+        let scene = Scene {
+            rate: rate as u32,
+            channels: 1,
+            focus: focus.clone(),
+            mode: ShieldMode::DecoyFlood,
+            keys,
+        };
+        let p = Params {
+            shield_whole: true,
+            ..Params::default()
+        };
+        let play = |password: &[(usize, f32)]| scene.play(p, &typed(password));
+        let nothing = play(&[]);
+        let soft = play(&[(4 * rate, 0.1), (5 * rate, 0.1)]);
+        let loud = play(&[(7 * rate / 2, 2.0), (4 * rate, 4.0), (6 * rate, 1.0)]);
+        let covered = focus.start + delay..focus.end + delay;
+        assert!(power(&nothing[covered.clone()]) > 1e-7);
+        for other in [soft, loud] {
+            let same = (covered.clone()).filter(|i| nothing[*i] == other[*i]).count();
+            assert_eq!(
+                same,
+                covered.len(),
+                "the invented keystrokes follow the real ones"
+            );
+        }
+    }
+}

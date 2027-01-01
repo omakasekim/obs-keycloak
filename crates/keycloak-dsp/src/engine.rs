@@ -105,6 +105,9 @@ pub struct Engine {
     /// How loud the artificial click is.
     click: f32,
     shield: Shield,
+    /// How loud the invented keystrokes of the shield are. It stays what it was when the cover began: otherwise they
+    /// would get louder with every hard key that is really pressed under it.
+    flood: f32,
     /// Whether the helper is there at all.
     helper: bool,
 }
@@ -160,6 +163,7 @@ impl Engine {
             loudness: 0.0,
             click: level_of(&params),
             shield: Shield::new(rate, (seed ^ seed >> 32) as u32),
+            flood: level_of(&params),
             helper: true,
         }
     }
@@ -649,13 +653,14 @@ impl Engine {
         let added = self.player.next() + self.hash.next();
         let changing = self.changing();
         let (kept, flood) = self.shield.next(self.now - self.delay as i64);
-        let flood = if flood == 0.0 {
-            0.0
-        } else if self.loudness > 0.0 {
-            flood * self.loudness
-        } else {
-            flood * self.click
-        };
+        if kept == 1.0 {
+            self.flood = if self.loudness > 0.0 {
+                self.loudness
+            } else {
+                self.click
+            };
+        }
+        let flood = flood * self.flood;
         let mut peak = 0.0f32;
         for (c, plane) in planes.iter_mut().enumerate().take(used) {
             let channel = &mut self.channels[c];
